@@ -2,6 +2,7 @@
 "use client";
 
 import { formatArtworkYears } from "@/lib/artworkYears";
+import { formatDisplayDate } from "@/lib/displayDate";
 
 import React, { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx-js-style";
@@ -103,14 +104,7 @@ function formatArtworkTitle(
 }
 
 function formatDate(date: string | null) {
-  if (!date) return "—";
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return "—";
-  return new Intl.DateTimeFormat("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(d);
+  return formatDisplayDate(date);
 }
 
 function toIsoDate(date: string | null | undefined) {
@@ -151,8 +145,7 @@ function getComputedTotalEur(row: InventoryRow): number | null {
 }
 
 function formatTitleDate(date: string) {
-  const [year, month, day] = date.split("-");
-  return `${day}.${month}.${year}`;
+  return formatDisplayDate(date);
 }
 
 function getExportEndDate(dateTo: string) {
@@ -595,7 +588,7 @@ export default function BoughtInventoryPage() {
       return [
         { t: "e", v: 15, f: createImageFormula(index + 4) },
         row.date_acquisition
-          ? { t: "n", v: toExcelDate(row.date_acquisition), z: "dd/mm/yyyy" }
+          ? { t: "n", v: toExcelDate(row.date_acquisition), z: "m/d/yy" }
           : "",
         getArtistName(row),
         row.title ?? "",
@@ -646,8 +639,9 @@ export default function BoughtInventoryPage() {
       headers.push("Date FX BCE");
       exportRows.forEach((row, index) => {
         const artwork = rows[index];
-        row.push(usdRates[usdRateKey(artwork.cost_currency, artwork.date_acquisition)]?.date
-          ?? artwork.date_acquisition ?? "");
+        const date = usdRates[usdRateKey(artwork.cost_currency, artwork.date_acquisition)]?.date
+          ?? artwork.date_acquisition;
+        row.push(date ? { t: "n", v: toExcelDate(date), z: "m/d/yy" } : "");
       });
     }
 
@@ -721,7 +715,7 @@ export default function BoughtInventoryPage() {
         top: rowType === "header" ? thickBorder : hairBorder,
         bottom: rowType === "total" ? thickBorder : hairBorder,
       },
-      ...(column === 1 ? { numFmt: "dd/mm/yyyy" } : {}),
+      ...(column === 1 ? { numFmt: "m/d/yy" } : {}),
       ...(column === 9 ? { numFmt: "0.0000" } : {}),
     });
 
@@ -1164,7 +1158,8 @@ export default function BoughtInventoryPage() {
                         {inventoryRate(r)?.toFixed(4) ?? "—"}
                         <small className="block">
                           {usdRates[usdRateKey(r.cost_currency, r.date_acquisition)]?.date
-                            ?? (r.cost_currency === "USD" ? "USD / USD" : "")}
+                            ? formatDisplayDate(usdRates[usdRateKey(r.cost_currency, r.date_acquisition)]?.date)
+                            : (r.cost_currency === "USD" ? "USD / USD" : "")}
                         </small>
                       </span>
                     ) : editingEnabled ? (

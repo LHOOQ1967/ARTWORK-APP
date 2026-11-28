@@ -4,7 +4,9 @@ import { formatArtworkYears } from '@/lib/artworkYears'
 
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
-import { useClientFilter } from '@/contexts/ClientFilterContext'
+import ValuationFilters, { useValuationArtworks } from '@/components/artwork/ValuationFilters'
+import type { InventoryBuyer } from '@/lib/inventoryBuyers'
+import { defaultValuationExpertId, suggestedSecondValuationExpertId } from '@/lib/valuationExperts'
 
 const CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP', 'HKD'] as const
 
@@ -15,7 +17,7 @@ type Contact = {
   last_name: string | null
 }
 
-type Artwork = {
+type Artwork = InventoryBuyer & {
   id: string
   title: string | null
   year_execution: number | null
@@ -86,17 +88,14 @@ function today() {
 }
 
 export default function ValuationsEntryPage() {
-  const { matchesClient } = useClientFilter()
   const [allArtworks, setArtworks] = useState<Artwork[]>([])
-  const artworks = useMemo(
-    () => allArtworks.filter((artwork) => matchesClient(artwork.id)),
-    [allArtworks, matchesClient]
-  )
+  const [buyerId, setBuyerId] = useState('')
+  const { clientArtworks, filteredArtworks: artworks, effectiveBuyerId } = useValuationArtworks(allArtworks, buyerId)
   const [contacts, setContacts] = useState<Contact[]>([])
   const [valuations, setValuations] = useState<Valuation[]>([])
   const [valuationDate, setValuationDate] = useState(today)
-  const [firstExpertId, setFirstExpertId] = useState('')
-  const [secondExpertId, setSecondExpertId] = useState('')
+  const [firstExpertId, setFirstExpertId] = useState<string | null>(null)
+  const [secondExpertId, setSecondExpertId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -133,9 +132,14 @@ export default function ValuationsEntryPage() {
     }
   }, [])
 
+  const displayedFirstExpertId = firstExpertId ?? defaultValuationExpertId(contacts)
+  const displayedSecondExpertId = useMemo(
+    () => secondExpertId ?? suggestedSecondValuationExpertId(contacts, artworks, valuations, displayedFirstExpertId),
+    [secondExpertId, contacts, artworks, valuations, displayedFirstExpertId]
+  )
   const selectedExperts = useMemo(
-    () => [firstExpertId, secondExpertId].filter(Boolean),
-    [firstExpertId, secondExpertId]
+    () => [displayedFirstExpertId, displayedSecondExpertId].filter(Boolean),
+    [displayedFirstExpertId, displayedSecondExpertId]
   )
 
   const sortedArtworks = useMemo(
@@ -193,7 +197,7 @@ export default function ValuationsEntryPage() {
     const entries: ValuationEntry[] = []
     let hasInvalidAmount = false
 
-    for (const artwork of allArtworks) {
+    for (const artwork of artworks) {
       for (const expertContactId of selectedExperts) {
         const draft = getDraft(artwork.id, expertContactId)
         if (draft.amount.trim() === '') continue
@@ -249,7 +253,11 @@ export default function ValuationsEntryPage() {
       ),
       ...saved,
     ])
-    setDrafts({})
+    setDrafts((previous) => {
+      const remaining = { ...previous }
+      for (const entry of entries) delete remaining[draftKey(entry.artworkId, entry.expertContactId)]
+      return remaining
+    })
     setNotice(`${saved.length} évaluation${saved.length > 1 ? 's' : ''} enregistrée${saved.length > 1 ? 's' : ''}.`)
   }
 
@@ -267,6 +275,8 @@ export default function ValuationsEntryPage() {
         </Link>
       </div>
 
+      <ValuationFilters artworks={clientArtworks} buyerId={effectiveBuyerId} setBuyerId={setBuyerId} />
+
       <div className="grid gap-4 rounded border bg-gray-50 p-4 md:grid-cols-3">
         <label className="flex flex-col gap-1 text-sm font-medium">
           Date d’évaluation
@@ -281,31 +291,34 @@ export default function ValuationsEntryPage() {
           Expert 1
           <select
             className="rounded border bg-white px-3 py-2"
-            value={firstExpertId}
+            value={displayedFirstExpertId}
             onChange={(event) => setFirstExpertId(event.target.value)}
           >
             <option value="">Sélectionner un contact</option>
             {contacts.map((contact) => (
-              <option key={contact.id} value={contact.id} disabled={contact.id === secondExpertId}>
+              <option key={contact.id} value={contact.id} disabled={secondExpertId !== null && contact.id === displayedSecondExpertId}>
                 {contactLabel(contact)}
               </option>
             ))}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
-          Expert 2
+          Expert 2 (optional)
           <select
             className="rounded border bg-white px-3 py-2"
-            value={secondExpertId}
+            value={displayedSecondExpertId}
             onChange={(event) => setSecondExpertId(event.target.value)}
           >
-            <option value="">Sélectionner un contact</option>
+            <option value="">No second expert</option>
             {contacts.map((contact) => (
-              <option key={contact.id} value={contact.id} disabled={contact.id === firstExpertId}>
+              <option key={contact.id} value={contact.id} disabled={contact.id === displayedFirstExpertId}>
                 {contactLabel(contact)}
               </option>
             ))}
           </select>
+          {secondExpertId === null && displayedSecondExpertId && (
+            <span className="text-xs font-normal text-gray-600">Selected from the latest valuation for the chosen client and buyer.</span>
+          )}
         </label>
       </div>
 
@@ -320,7 +333,7 @@ export default function ValuationsEntryPage() {
             <thead className="bg-gray-50 text-left">
               <tr className="border-b">
                 <th className="p-3">Œuvre</th>
-                {[firstExpertId, secondExpertId].map((expertId, index) => (
+                {[displayedFirstExpertId, displayedSecondExpertId].map((expertId, index) => (
                   <th key={index} className="min-w-[260px] p-3">
                     {expertId
                       ? contactLabel(
@@ -340,7 +353,7 @@ export default function ValuationsEntryPage() {
               {sortedArtworks.map((artwork) => (
                 <tr key={artwork.id} className="border-b align-top">
                   <td className="p-3 font-medium">{artworkLabel(artwork)}</td>
-                  {[firstExpertId, secondExpertId].map((expertId, index) => {
+                  {[displayedFirstExpertId, displayedSecondExpertId].map((expertId, index) => {
                     if (!expertId) {
                       return <td key={index} className="p-3 text-gray-400">Sélectionnez un expert</td>
                     }

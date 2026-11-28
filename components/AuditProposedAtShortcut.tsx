@@ -1,6 +1,7 @@
 
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import { useState } from 'react'
 import Link from 'next/link'
 
@@ -155,7 +156,7 @@ export function AuditProposedAtShortcut() {
                   {artwork.artist_name || '—'}
                 </td>
                 <td style={tdStyle}>
-                  {artwork.proposed_by_date || '—'}
+                  {formatDisplayDate(artwork.proposed_by_date)}
                 </td>
               </tr>
             ))}

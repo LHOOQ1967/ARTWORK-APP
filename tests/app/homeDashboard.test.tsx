@@ -36,11 +36,21 @@ describe('home dashboard layout', () => {
       expect(home.querySelector(`a[href="${path}"]`)).not.toBeNull()
     }
     const commissionCalculator = home.querySelector('a[href="https://buyerspremium.blondeau.ch/blondeau.php"]')
-    expect(commissionCalculator?.textContent).toContain('Blondeau Commission Calculator')
+    expect(commissionCalculator?.textContent).toContain('Buyers premium and commission Blondeau Calculator')
     expect(commissionCalculator?.getAttribute('target')).toBe('_blank')
     expect(commissionCalculator?.getAttribute('rel')).toBe('noopener noreferrer')
 
-    for (const path of ['auction_time.php']) {
+    const adminPremium = home.querySelector('a[href="https://buyerspremium.blondeau.ch/admin.php"]')
+    expect(adminPremium?.textContent).toContain("Admin – Buyer's Premium")
+
+    const blondeauCommissions = home.querySelector('a[href="https://buyerspremium.blondeau.ch/clients.php"]')
+    expect(blondeauCommissions?.textContent).toContain('Admin – Blondeau commissions')
+
+    const externalHrefs = Array.from(home.querySelectorAll('a[href^="https://buyerspremium.blondeau.ch/"]')).map(link => link.getAttribute('href'))
+    expect(externalHrefs.indexOf('https://buyerspremium.blondeau.ch/auction_time.php'))
+      .toBeLessThan(externalHrefs.indexOf('https://buyerspremium.blondeau.ch/blondeau.php'))
+
+    for (const path of ['auction_time.php', 'admin.php', 'clients.php']) {
       const link = home.querySelector(`a[href="https://buyerspremium.blondeau.ch/${path}"]`)
       expect(link?.getAttribute('target')).toBe('_blank')
       expect(link?.getAttribute('rel')).toBe('noopener noreferrer')

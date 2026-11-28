@@ -1,3 +1,5 @@
+import { formatDisplayDate } from '@/lib/displayDate'
+
 export async function printCommissionCorrections(
   table: HTMLTableElement,
   title: string,
@@ -62,7 +64,7 @@ export async function printCommissionCorrections(
         const value = original.value
         const text = printDocument.createElement('span')
         text.textContent = original.type === 'date' && value
-          ? new Intl.DateTimeFormat('en-GB').format(new Date(`${value}T00:00:00`))
+          ? formatDisplayDate(value)
           : value || original.placeholder || '—'
         input.replaceWith(text)
       })

@@ -5,7 +5,7 @@ function excelDate(value: string | number | null) {
   if (!value) return ''
   const timestamp = Date.parse(`${value}T00:00:00Z`)
   if (!Number.isFinite(timestamp)) throw new Error(`Invalid customs date: ${value}`)
-  return { t: 'n', v: (timestamp - Date.UTC(1899, 11, 30)) / 86400000, z: 'dd/mm/yyyy' }
+  return { t: 'n', v: (timestamp - Date.UTC(1899, 11, 30)) / 86400000, z: 'm/d/yy' }
 }
 
 function amount(value: string | number | null | undefined) {

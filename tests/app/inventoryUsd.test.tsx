@@ -3,6 +3,7 @@ import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as XLSX from "xlsx-js-style";
 import InventoryPage from "@/app/(protected)/inventory/page";
+import { formatDisplayDate } from "@/lib/displayDate";
 
 const mocks = vi.hoisted(() => ({
   index: 0,
@@ -100,7 +101,7 @@ describe("USD inventory surfaces", () => {
     expect(html).not.toContain("Fees (EUR)");
     expect(html).toContain("Total USD");
     expect(html).toContain("USD 1&#x27;296");
-    expect(html).toContain("2024-05-03");
+    expect(html).toContain(formatDisplayDate("2024-05-03"));
   });
 
   it("preserves EUR calculations and fees for other inventories", () => {
@@ -121,7 +122,8 @@ describe("USD inventory surfaces", () => {
     expect(sheet.K4.v).toBe(1296);
     expect(sheet.A4.f).toContain("P4");
     expect(sheet.Q3.v).toBe("Date FX BCE");
-    expect(sheet.Q4.v).toBe("2024-05-03");
+    expect(sheet.Q4.v).toBe(45415);
+    expect(sheet.Q4.z).toBe("m/d/yy");
     expect(XLSX.utils.sheet_to_json(sheet, { header: 1 })[2])
       .not.toContain("Frais (EUR)");
   });

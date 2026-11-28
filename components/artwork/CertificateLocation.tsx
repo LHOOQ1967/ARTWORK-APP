@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDateTime } from '@/lib/displayDate'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from '@/lib/supabaseBrowser'
@@ -118,7 +119,7 @@ export function CertificateLocationHistory({ artworkId, hideWhenEmpty = false, p
             <table style={{ borderSpacing: 12 }}>
               <thead><tr><th>Date</th><th>Previous location</th><th>New location</th><th>User</th></tr></thead>
               <tbody>{changes.map(change => <tr key={change.id}>
-                <td>{new Date(change.created_at).toLocaleString('en-GB')}{change.is_initial ? ' (initial record)' : ''}</td>
+                <td>{formatDisplayDateTime(change.created_at, { seconds: true })}{change.is_initial ? ' (initial record)' : ''}</td>
                 <td>{change.old_location ?? 'Not specified'}</td>
                 <td>{change.new_location ?? 'Not specified'}</td>
                 <td>{change.actor_email ?? 'System / migration'}</td>

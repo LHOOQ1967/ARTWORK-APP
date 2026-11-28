@@ -6,13 +6,13 @@ import type { ArtworkListItem } from '@/app/(protected)/types/artwork'
 import { useRouter } from 'next/navigation'
 import { useSessionProfile } from '@/contexts/SessionContext'
 import { canViewClientNames } from '@/lib/permissions'
+import { formatDisplayDate } from '@/lib/displayDate'
 import ArtworkThumbnail from './ArtworkThumbnail'
 import { QualitySelect } from './ArtworkQuality'
 import type { ArtworkTableState } from './useArtworkListNavigation'
 import {
   formatAsking,
   formatCost,
-  formatDateFr2,
   formatEstimate,
   formatSoldPremium,
   getArtistName,
@@ -456,7 +456,7 @@ return (
         <tbody>
           {displayedArtworks.map(a => {
             const dateValue = getDisplayDateValue(a, mode)
-            const dateText = formatDateFr2(dateValue)
+            const dateText = formatDisplayDate(dateValue)
 
             const proposedByText = getProposedByText(a)
 const proposedToText = getProposedToText(a)

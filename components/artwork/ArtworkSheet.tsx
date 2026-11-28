@@ -2,6 +2,7 @@
 'use client'
 
 import { formatArtworkYears } from '@/lib/artworkYears'
+import { formatDisplayDate } from '@/lib/displayDate'
 import { groupDocumentLinks } from '@/lib/documentCategory'
 import ArtworkDocumentLink from './ArtworkDocumentLink'
 import ArtworkPrintToolbar from './ArtworkPrintToolbar'
@@ -134,7 +135,7 @@ function formatLocalSaleDateTime(
 ) {
   if (!date) return '—'
 
-  const formattedDate = new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('fr-CH', { timeZone: 'UTC' })
+  const formattedDate = formatDisplayDate(date.slice(0, 10))
 
   if (!time) return formattedDate
 
@@ -146,7 +147,7 @@ function formatLocalSaleDateTime(
 
 function formatDate(value: string | null) {
   if (!value) return '—'
-  return new Date(value).toLocaleDateString('fr-CH')
+  return formatDisplayDate(value)
 }
 
 
@@ -343,19 +344,19 @@ const displayDateText = (() => {
   }
 
   return artwork.date_proposition
-    ? new Date(artwork.date_proposition).toLocaleDateString('fr-CH')
+    ? formatDisplayDate(artwork.date_proposition)
     : '—'
 })()
 
 const displayTitle = (() => {
   // Pour le tooltip: si auction, on met date+heure; sinon date_proposition + proposedBy
   if (isAuction) {
-    const datePart = artwork.sale_date ?? '—'
+    const datePart = formatDisplayDate(artwork.sale_date)
     const timePart = artwork.sale_time ? String(artwork.sale_time).slice(0, 5) : ''
     return timePart ? `${datePart} ${timePart}` : `${datePart}`
   }
 
-  return `${artwork.date_proposition ?? '—'} ${proposedBy ?? ''}`.trim()
+  return `${formatDisplayDate(artwork.date_proposition)} ${proposedBy ?? ''}`.trim()
 })()
 
 

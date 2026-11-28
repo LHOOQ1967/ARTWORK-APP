@@ -1,6 +1,7 @@
 'use client'
 
 import { formatArtworkYears } from '@/lib/artworkYears'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -127,7 +128,7 @@ function totalsByCurrencyWithDefaults(totals: Record<string, number>) {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat('en-GB').format(new Date(`${value.slice(0, 10)}T00:00:00`))
+  return formatDisplayDate(value.slice(0, 10))
 }
 
 function artistLabel(artwork: Artwork) {
@@ -1287,7 +1288,7 @@ export default function CommissionsPage() {
                           <span className="text-sm">1.0000</span>
                         ) : (
                           <input
-                            aria-label={`${row.cost_currency} to USD exchange rate on ${rateDate}`}
+                            aria-label={`${row.cost_currency} to USD exchange rate on ${formatDisplayDate(rateDate)}`}
                             className="w-24 rounded border px-2 py-1 text-right"
                             type="number"
                             min="0"

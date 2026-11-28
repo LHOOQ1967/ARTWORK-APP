@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDateTime } from '@/lib/displayDate'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from '@/lib/supabaseBrowser'
@@ -118,7 +119,7 @@ export function QualityHistory({
               <tbody>
                 {changes.map(change => (
                   <tr key={change.id}>
-                    <td style={{ padding: 8 }}>{new Date(change.created_at).toLocaleString('en-GB')}</td>
+                    <td style={{ padding: 8 }}>{formatDisplayDateTime(change.created_at, { seconds: true })}</td>
                     <td style={{ padding: 8 }}>{change.old_quality == null ? 'Not rated' : `${change.old_quality}/10`}</td>
                     <td style={{ padding: 8 }}>{change.new_quality == null ? 'Not rated' : `${change.new_quality}/10`}</td>
                   </tr>

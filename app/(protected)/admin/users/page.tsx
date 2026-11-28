@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabaseBrowser'
@@ -39,7 +40,7 @@ function formatLastActivity(value: string | null) {
   if (Number.isNaN(date.getTime())) return { date: '—', time: '' }
 
   return {
-    date: date.toLocaleDateString('fr-CH'),
+    date: formatDisplayDate(value),
     time: date.toLocaleTimeString('fr-CH', {
       hour: '2-digit',
       minute: '2-digit',
@@ -439,9 +440,7 @@ if (
 
                   <td style={td}>
                     {user.created_at
-                      ? new Date(
-                          user.created_at
-                        ).toLocaleDateString()
+                      ? formatDisplayDate(user.created_at)
                       : ''}
                   </td>
 <td style={td}>

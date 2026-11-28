@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -348,7 +349,7 @@ export default function LibraryBookPage() {
             <Field label="Type" value={bookTypes.find((item) => item.legacy_no === book.type_no)?.full_name || bookTypes.find((item) => item.legacy_no === book.type_no)?.description || book.type_no} />
             <Field label="Status" value={statuses.find((item) => item.legacy_no === book.status_no)?.label || book.status_no} />
             <Field label="Legacy no." value={book.legacy_no} />
-            <Field label="Entered at" value={book.entered_at ? `${book.entered_at} (${enteredBy})` : enteredBy} />
+            <Field label="Entered at" value={book.entered_at ? `${formatDisplayDate(book.entered_at)} (${enteredBy})` : enteredBy} />
           </dl>
         </div>
       </section>
@@ -357,7 +358,7 @@ export default function LibraryBookPage() {
 
       <section className="rounded border bg-white p-5">
         <h2 className="mb-3 text-lg font-semibold">Exhibitions</h2>
-        {exhibitions.length === 0 ? <p className="text-sm text-gray-500">No exhibition linked.</p> : <div className="space-y-2">{exhibitions.map((exhibition) => <div key={exhibition.legacy_no} className="border-b pb-2 text-sm"><strong>{exhibition.related_name?.name || 'Exhibition'}</strong>{exhibition.related_name?.location && ` · ${exhibition.related_name.location}`}<div className="text-gray-500">{exhibition.starts_on || '—'}{exhibition.ends_on ? ` – ${exhibition.ends_on}` : ''}</div></div>)}</div>}
+        {exhibitions.length === 0 ? <p className="text-sm text-gray-500">No exhibition linked.</p> : <div className="space-y-2">{exhibitions.map((exhibition) => <div key={exhibition.legacy_no} className="border-b pb-2 text-sm"><strong>{exhibition.related_name?.name || 'Exhibition'}</strong>{exhibition.related_name?.location && ` · ${exhibition.related_name.location}`}<div className="text-gray-500">{formatDisplayDate(exhibition.starts_on)}{exhibition.ends_on ? ` – ${formatDisplayDate(exhibition.ends_on)}` : ''}</div></div>)}</div>}
       </section>
 
       {normalizedIsbn && (

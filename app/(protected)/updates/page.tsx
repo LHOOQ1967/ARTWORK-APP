@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDateTime } from '@/lib/displayDate'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSessionProfile } from '@/contexts/SessionContext'
 import { supabase } from '@/lib/supabaseBrowser'
@@ -110,8 +111,7 @@ function UpdatesContent({ canEdit }: { canEdit: boolean }) {
         </form>
           : document.content.trim() ? <article className={styles.panel}>
             <p className={styles.updated}>Last updated: <time dateTime={document.updated_at}>
-              {new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' })
-                .format(new Date(document.updated_at))}
+              {formatDisplayDateTime(document.updated_at)}
             </time></p>
             <div className={styles.content}><RichTextContent text={document.content} /></div>
           </article>

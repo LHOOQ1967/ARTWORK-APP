@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Image from 'next/image'
 import { fetchWithAuth } from '@/lib/fetchWithAuth'
+import { formatDisplayDate } from '@/lib/displayDate'
 import { auctionHouseNames, isAuctionLot, record, type AuctionLot, type AuctionProvider } from '@/lib/imports/auction'
 
 export type AuctionLotImporterProps = {
@@ -73,7 +74,7 @@ export default function AuctionLotImporter({ provider, disabled, onBusyChange, o
           <p>Dimensions: {[lot.height_cm, lot.width_cm, lot.depth_cm].filter(value => value !== null).join(' × ') || 'Not detected'}{lot.height_cm !== null ? ' cm' : ''}</p>
           <p>{lot.auction_title} · {lot.location} · Lot {lot.lot ?? 'Not detected'}</p>
           <p>Estimate: {lot.estimate_low ?? 'Not published'} – {lot.estimate_high ?? 'Not published'} {lot.auction_currency}</p>
-          <p>Sale date and time (local{lot.location ? ` — ${lot.location}` : ''}): {lot.sale_date ?? 'Not published'} {lot.sale_time ?? ''}</p>
+          <p>Sale date and time (local{lot.location ? ` — ${lot.location}` : ''}): {lot.sale_date ? formatDisplayDate(lot.sale_date) : 'Not published'} {lot.sale_time ?? ''}</p>
           <p>Proposed by, auction house and location: {house}{lot.contact_defaults?.city ? ` — ${lot.contact_defaults.city}` : ''}. Verify all detected details in the creation form. Provenance, exhibitions and catalogue text are not imported.</p>
           {lot.contact_defaults?.warning && <p role="alert">{lot.contact_defaults.warning}</p>}
           {lot.images.length === 0 && <p role="status">No gallery images were detected.</p>}

@@ -1,6 +1,7 @@
 
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -32,7 +33,7 @@ function formatEntryMeta(
   legacyNo?: number | null
 ) {
   const legacyImported = typeof legacyNo === 'number' && legacyNo < 1000000
-  const enteredAt = legacyImported ? 'Import' : row.created_at ? new Date(row.created_at).toLocaleDateString('fr-CH') : 'Import'
+  const enteredAt = legacyImported ? 'Import' : row.created_at ? formatDisplayDate(row.created_at) : 'Import'
   const enteredBy = legacyImported ? 'Import' : row.created_by ? (emailById[row.created_by] ?? 'Utilisateur inconnu') : 'Import'
   return `Entered at ${enteredAt} by ${enteredBy}${sourceLabel ? ` (${sourceLabel})` : ''}`
 }
@@ -949,7 +950,7 @@ function LibraryReferenceSection({ kind }: { kind: ReferenceKind }) {
   })
 
   const filteredRows = normalizedRows.filter((item) =>
-    [item.label, item.detail, item.secondary, String(item.legacyNo ?? ''), item.createdAt ? new Date(item.createdAt).toLocaleDateString('fr-CH') : '', item.createdBy]
+    [item.label, item.detail, item.secondary, String(item.legacyNo ?? ''), item.createdAt ? formatDisplayDate(item.createdAt) : '', item.createdBy]
       .join(' ')
       .toLowerCase()
       .includes(query.toLowerCase())
@@ -1025,7 +1026,7 @@ function LibraryReferenceSection({ kind }: { kind: ReferenceKind }) {
 
   function displayDate(value: string | null) {
     if (!value) return '—'
-    return new Date(value).toLocaleDateString('fr-CH')
+    return formatDisplayDate(value)
   }
 
   return (

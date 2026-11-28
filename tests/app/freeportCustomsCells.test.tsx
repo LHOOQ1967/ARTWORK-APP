@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { formatDisplayDate } from '@/lib/displayDate'
 import FreeportCustomsCells from '@/components/artwork/FreeportCustomsCells'
 import { emptyDocument, parseFreeportInput } from '@/lib/genevaFreeport'
 
@@ -14,7 +15,7 @@ describe('Freeport customs columns', () => {
     })
     if ('error' in input) throw new Error(input.error)
     const html = renderToStaticMarkup(<table><tbody><tr><FreeportCustomsCells documents={input.documents} /></tr></tbody></table>)
-    for (const value of ['T-CH 2026', '10/07/2026', 'Geneva Freeport', '14/07/2026', '6021-1044-2026', '11.87 No 92', '31/01/2024', 'Document 1', 'Document 2']) {
+    for (const value of ['T-CH 2026', formatDisplayDate('2026-07-10'), 'Geneva Freeport', formatDisplayDate('2026-07-14'), '6021-1044-2026', '11.87 No 92', formatDisplayDate('2024-01-31'), 'Document 1', 'Document 2']) {
       expect(html).toContain(value)
     }
     expect(html.match(/<td /g)).toHaveLength(5)

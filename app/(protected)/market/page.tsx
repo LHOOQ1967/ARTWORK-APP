@@ -1,6 +1,7 @@
 
 'use client';
 
+import { formatDisplayDate } from '@/lib/displayDate';
 import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { LinkedText } from '@/components/ui/LinkedText';
 import { AUCTION_CITY_OPTIONS, buildOutlookEventUrl } from '@/lib/outlookEvent';
@@ -127,13 +128,7 @@ type SectionEditState = {
 };
 
 function formatDate(date?: string | null) {
-  if (!date) return '—';
-  const d = new Date(`${date}T00:00:00`);
-  return d.toLocaleDateString('fr-CH', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  return formatDisplayDate(date);
 }
 
 function formatDateRange(start?: string | null, end?: string | null) {
@@ -174,10 +169,7 @@ function formatAuctionDateTimeLocal(dateTime?: string | null) {
   const { auctionDate, auctionTime } = parseAuctionDateTimeRaw(dateTime);
   if (!auctionDate) return null;
 
-  const [year, month, day] = auctionDate.split('-').map(Number);
-  const monthNames = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-
-  const dateLabel = `${day} ${monthNames[(month ?? 1) - 1]} ${year}`;
+  const dateLabel = formatDisplayDate(auctionDate);
   if (!auctionTime) return `${dateLabel} (heure locale)`;
 
   return `${dateLabel}, ${auctionTime} (heure locale)`;
@@ -207,12 +199,9 @@ function getAuctionHouseColor(auctionHouse?: string | null) {
 }
 
 function formatCalendarDate(date: string) {
-  return new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' })
+    .format(new Date(`${date}T00:00:00Z`));
+  return `${weekday} ${formatDisplayDate(date)}`;
 }
 
 function formatFairDateRange(start?: string | null, end?: string | null) {
@@ -2532,7 +2521,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                             rel="noreferrer"
                                             style={styles.outlookButton}
                                             title="Create an Outlook meeting for this auction"
-                                            aria-label={`Create an Outlook meeting for ${item.label} at ${saleTime.dateTime}`}
+                                            aria-label={`Create an Outlook meeting for ${item.label} at ${formatAuctionDateTimeLocal(saleTime.dateTime)}`}
                                           >
                                             📅
                                           </a>

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ArtworkList from '@/components/artwork/ArtworkList'
 import { getLocationText } from '@/components/artwork/artworkListHelpers'
+import { formatDisplayDate } from '@/lib/displayDate'
 import type { ArtworkListItem } from '@/app/(protected)/types/artwork'
 
 const session = vi.hoisted(() => ({ role: 'Editor' }))
@@ -96,7 +97,7 @@ describe('active proposal list layout', () => {
         mode: 'auction',
         artworks: [{ ...artwork, sale_date: '2026-11-17' }],
       })
-      expect(cells[1]).toContain('17/11/26')
+      expect(cells[1]).toContain(formatDisplayDate('2026-11-17'))
     } finally {
       if (previousTimezone === undefined) delete process.env.TZ
       else process.env.TZ = previousTimezone

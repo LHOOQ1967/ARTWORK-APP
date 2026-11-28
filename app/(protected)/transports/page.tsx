@@ -1,6 +1,7 @@
 'use client'
 
 import { formatArtworkYears } from '@/lib/artworkYears'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -120,7 +121,7 @@ function PlaceLine({
 
 function formatDate(value: string | null) {
   if (!value) return '—'
-  return new Date(value).toLocaleDateString('fr-CH')
+  return formatDisplayDate(value)
 }
 
 function transportStatus(transport: Transport) {

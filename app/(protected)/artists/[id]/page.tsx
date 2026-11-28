@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -13,7 +14,7 @@ type ProfileRow = {
 }
 
 function formatEntryDate(value: string | null) {
-  return value ? new Date(value).toLocaleDateString('fr-CH') : '—'
+  return formatDisplayDate(value)
 }
 
 function toNullableNumber(value: string) {
