@@ -1250,6 +1250,20 @@ API disabled until application-level validation is approved; connecting
 the application, creating fictional test data and enabling the Data API
 remain separate, explicitly approved steps of the Node 24 test plan.
 
+On 29 November 2026, the Node 24 application build was validated on the
+isolated Infomaniak test hosting `artmuse-node24-test` (site
+`node24-test.bfas.ch`, Node 24.22.3, separate hosting on the same Cloud
+Server; the production hosting allows only one Node.js site). The
+`deploy/node24-test` branch, merged with the day's production `main`
+(Next.js 16.4.6 plus `exceljs`; 1072 tests and a local production build
+passed), was uploaded as a SHA-256-verified `git archive` zip and built
+through that site's Builder with placeholder Supabase environment values
+(`NODE24_BUILD_OK`, `.next/BUILD_ID` present). No real credentials are on
+the test site and it is not connected to any Supabase project. Remaining
+steps: create the test-project environment file, create fictional data,
+enable the test project's Data API, then validate application workflows
+under Node 24 before planning the production runtime upgrade.
+
 The partial table restore had omitted the sequence defaults for
 `artworks_change_log.id` and `library_books.legacy_no`. On 29 November 2026,
 the defaults were restored in the test project after checking that both
