@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useSessionProfile } from '@/contexts/SessionContext'
@@ -157,7 +158,7 @@ export default function BuyerSearchesPage() {
 
         <section style={panelStyle}>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}><input placeholder="Rechercher dans les demandes…" value={query} onChange={(e) => setQuery(e.target.value)} style={{ ...fieldStyle, flex: '1 1 320px', margin: 0 }} /><select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ ...fieldStyle, width: 170, margin: 0 }}><option value="">Tous les statuts</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select></div>
-          {loading ? <p>Chargement…</p> : filteredRequests.length === 0 ? <p style={{ color: '#62736c' }}>Aucune demande enregistrée.</p> : <div style={{ display: 'grid', gap: 10 }}>{filteredRequests.map((item) => <article key={item.id} style={rowStyle}><div style={{ minWidth: 0, flex: 1 }}><div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}><strong>{contactLabel(item.contact)}</strong><span style={{ color: '#62736c', fontSize: 13 }}>{new Intl.DateTimeFormat('fr-CH').format(new Date(`${item.request_date}T00:00:00`))}</span><span style={statusStyle}>{item.status}</span></div><p style={{ margin: '8px 0 4px', whiteSpace: 'pre-wrap' }}>{item.search}</p><div style={{ color: '#62736c', fontSize: 14 }}>{item.budget || 'Budget non précisé'}{item.notes ? ` · ${item.notes}` : ''}</div></div>{canEdit && <div style={{ display: 'flex', gap: 6 }}><button onClick={() => edit(item)}>Modifier</button><button onClick={() => void remove(item.id)}>Supprimer</button></div>}</article>)}</div>}
+          {loading ? <p>Chargement…</p> : filteredRequests.length === 0 ? <p style={{ color: '#62736c' }}>Aucune demande enregistrée.</p> : <div style={{ display: 'grid', gap: 10 }}>{filteredRequests.map((item) => <article key={item.id} style={rowStyle}><div style={{ minWidth: 0, flex: 1 }}><div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}><strong>{contactLabel(item.contact)}</strong><span style={{ color: '#62736c', fontSize: 13 }}>{formatDisplayDate(item.request_date)}</span><span style={statusStyle}>{item.status}</span></div><p style={{ margin: '8px 0 4px', whiteSpace: 'pre-wrap' }}>{item.search}</p><div style={{ color: '#62736c', fontSize: 14 }}>{item.budget || 'Budget non précisé'}{item.notes ? ` · ${item.notes}` : ''}</div></div>{canEdit && <div style={{ display: 'flex', gap: 6 }}><button onClick={() => edit(item)}>Modifier</button><button onClick={() => void remove(item.id)}>Supprimer</button></div>}</article>)}</div>}
         </section>
       </div>
     </main>

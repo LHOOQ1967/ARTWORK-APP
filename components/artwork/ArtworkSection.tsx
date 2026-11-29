@@ -1,6 +1,7 @@
 
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import { formatArtworkYears } from '@/lib/artworkYears'
 
 import ContactAddressSelect from '@/components/contacts/ContactAddressSelect'
@@ -1000,7 +1001,7 @@ function ArtworkView({ artwork }: { artwork: ArtworkWithRelations }) {
         label="Viewed on"
         value={
           artwork.view_date
-            ? new Date(artwork.view_date).toLocaleDateString('fr-CH')
+            ? formatDisplayDate(artwork.view_date)
             : '—'
         }
       />
@@ -1426,9 +1427,7 @@ async function handleAddProposal() {
 {(p.proposed_at || artwork.date_proposition) && (
   <span style={{ fontSize: 12 }}>
     (
-    {new Date(
-      p.proposed_at ?? artwork.date_proposition!
-    ).toLocaleDateString('fr-CH')}
+    {formatDisplayDate(p.proposed_at ?? artwork.date_proposition!)}
     )
   </span>
 )}

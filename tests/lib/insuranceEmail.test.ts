@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildInsuranceEmail, type InsuranceEmailArtwork } from '@/lib/insuranceEmail'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 const artwork: InsuranceEmailArtwork = {
   title: 'Work & Study #1',
@@ -33,7 +34,7 @@ describe('insurance email drafts', () => {
       '',
       'Hoping all is well with you.',
       '',
-      'Thank you to insure this following work as of 11 October 2026:',
+      `Thank you to insure this following work as of ${formatDisplayDate('2026-10-11')}:`,
       '',
       'First Last',
       'Work & Study #1, 2024/2026',

@@ -1,6 +1,7 @@
 'use client'
 
 import { formatArtworkYears } from '@/lib/artworkYears'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -62,10 +63,7 @@ function formatUsd(value: number | null) {
 }
 
 function formatDate(value: string | null) {
-  if (!value) return '—'
-  const date = new Date(`${value.slice(0, 10)}T00:00:00`)
-  if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat('en-GB').format(date)
+  return formatDisplayDate(value?.slice(0, 10))
 }
 
 function parseRateDraft(value: string) {

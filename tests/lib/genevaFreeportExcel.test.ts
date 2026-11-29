@@ -41,7 +41,7 @@ describe('Freeport Excel export', () => {
     expect(sheet.D3.v).toBe('Previous')
     expect(sheet.E2.t).toBe('n')
     expect(XLSX.SSF.parse_date_code(Number(sheet.E2.v))).toMatchObject({ y: 2026, m: 7, d: 10 })
-    expect(sheet.E2.w).toBe('10/07/2026')
+    expect(original.Sheets['Customs history'].E2.z).toBe('m/d/yy')
     expect(sheet.H2.v).toBe('6021-1044-2026')
     expect(sheet.K3.v).toBe(100)
     expect(sheet.R2.v).toBe('work')

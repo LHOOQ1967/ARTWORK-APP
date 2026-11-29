@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabaseBrowser'
@@ -217,9 +218,7 @@ export default function UserDetailPage() {
 
           <div>
             {user?.created_at
-              ? new Date(
-                  user.created_at
-                ).toLocaleDateString('fr-FR')
+              ? formatDisplayDate(user.created_at)
               : ''}
           </div>
         </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDateTime } from '@/lib/displayDate'
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react'
 import { supabase } from '@/lib/supabaseBrowser'
 import { useSessionProfile } from '@/contexts/SessionContext'
@@ -234,7 +235,7 @@ export default function ArtworkViewerComments({ artworkId }: { artworkId: string
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 12 }}>
                   <strong>{comment.user_id === userId ? 'You' : comment.authorEmail || 'User'}</strong>
                   <span>Client: {recipientLabel(comment)}</span>
-                  <time dateTime={comment.created_at}>{new Date(comment.created_at).toLocaleString('en-GB')}</time>
+                  <time dateTime={comment.created_at}>{formatDisplayDateTime(comment.created_at, { seconds: true })}</time>
                 </div>
                 <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word', marginTop: 6 }}
                   dangerouslySetInnerHTML={{ __html: comment.comment }} />

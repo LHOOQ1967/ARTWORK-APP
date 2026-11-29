@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDisplayDate } from '@/lib/displayDate'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { fetchWithAuth } from '@/lib/fetchWithAuth'
@@ -93,7 +94,7 @@ export default function ArtworkLocationHistory({ artworkId }: { artworkId: strin
               <ul style={{ margin: '12px 0', paddingLeft: 0, listStyle: 'none' }}>
                 {rows.map((row) => (
                   <li key={row.id} style={{ padding: '2px 0' }}>
-                    {new Date(row.started_at).toLocaleDateString('en-GB')} — {contactLabel(row.contact)}
+                    {formatDisplayDate(row.started_at)} — {contactLabel(row.contact)}
                     {row.address ? ` (${addressLabel(row.address)})` : ''}
                   </li>
                 ))}

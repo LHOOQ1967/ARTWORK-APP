@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { printCommissionCorrections } from '@/lib/printCommissionCorrections'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 let frame: HTMLIFrameElement
 let print = vi.fn<() => void>()
@@ -41,7 +42,7 @@ describe('commission print orientation', () => {
     if (compact) {
       expect(printDocument.querySelector('button')).toBeNull()
       expect(printDocument.querySelector('input')).toBeNull()
-      expect(printDocument.body.textContent).toContain('14/10/2026')
+      expect(printDocument.body.textContent).toContain(formatDisplayDate('2026-10-14'))
     } else {
       expect(styles).not.toContain('table-layout: fixed')
     }

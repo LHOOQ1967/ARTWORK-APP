@@ -23,6 +23,19 @@ type ValuationRecord = {
   created_by: string
 }
 
+async function loadAllPages<T>(
+  loadPage: (offset: number, end: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+) {
+  const rows: T[] = []
+  const pageSize = 1000
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await loadPage(offset, offset + pageSize - 1)
+    if (error) return { data: null, error }
+    rows.push(...(data ?? []))
+    if ((data?.length ?? 0) < pageSize) return { data: rows, error: null }
+  }
+}
+
 function isIsoDate(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -71,21 +84,27 @@ export async function GET() {
 
   const { supabase } = authorization
   const [artworksResult, contactsResult, valuationsResult] = await Promise.all([
-    supabase
-      .from('v_inventory_bought_florac')
+    loadAllPages((offset, end) => supabase
+      .from('v_inventory_bought')
       .select(
-        'id, image_url, title, year_execution, year_execution_start, date_acquisition, first_name, last_name, cost_amount, cost_currency, purchase_cost, commission_blondeau, fx_rate_to_eur'
-      ),
-    supabase
+        'id, image_url, title, year_execution, year_execution_start, date_acquisition, first_name, last_name, buyer_contact_id, company_name, buyer_first_name, buyer_last_name, cost_amount, cost_currency, purchase_cost, commission_blondeau, fx_rate_to_eur'
+      )
+      .order('id')
+      .range(offset, end)),
+    loadAllPages((offset, end) => supabase
       .from('contacts')
       .select('id, company_name, first_name, last_name')
-      .order('company_name', { ascending: true }),
-    supabase
+      .order('company_name', { ascending: true })
+      .order('id')
+      .range(offset, end)),
+    loadAllPages((offset, end) => supabase
       .from('artwork_valuations')
       .select(
         'id, artwork_id, expert_contact_id, valuation_date, amount, currency, notes, created_at, expert:contacts!artwork_valuations_expert_contact_id_fkey(id, company_name, first_name, last_name)'
       )
-      .order('valuation_date', { ascending: false }),
+      .order('valuation_date', { ascending: false })
+      .order('id')
+      .range(offset, end)),
   ])
 
   const error =
@@ -96,9 +115,37 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
+  const artworks = artworksResult.data ?? []
+  const detailsById = new Map<string, {
+    medium: string | null
+    signature: string | null
+    edition: string | null
+    height_cm: number | null
+    width_cm: number | null
+    depth_cm: number | null
+    notes: string | null
+  }>()
+  for (let offset = 0; offset < artworks.length; offset += 100) {
+    const ids = artworks.slice(offset, offset + 100).map((artwork) => artwork.id)
+    const { data, error: detailsError } = await supabase
+      .from('artworks')
+      .select('id, medium, signature, edition, height_cm, width_cm, depth_cm, notes')
+      .in('id', ids)
+    if (detailsError) {
+      console.error('LOAD VALUATION ARTWORK DETAILS ERROR:', detailsError)
+      return NextResponse.json({ error: detailsError.message }, { status: 500 })
+    }
+    for (const detail of data ?? []) detailsById.set(detail.id, detail)
+  }
+  if (artworks.some((artwork) => !detailsById.has(artwork.id))) {
+    console.error('LOAD VALUATION ARTWORK DETAILS ERROR: missing artwork details')
+    return NextResponse.json({ error: 'Unable to load artwork details.' }, { status: 500 })
+  }
+
   return NextResponse.json({
-    artworks: (artworksResult.data ?? []).map((artwork) => ({
+    artworks: artworks.map((artwork) => ({
       ...artwork,
+      ...detailsById.get(artwork.id),
       artist: {
         first_name: artwork.first_name,
         last_name: artwork.last_name,

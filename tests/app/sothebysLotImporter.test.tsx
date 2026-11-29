@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SothebysLotImporter from '@/components/artwork/SothebysLotImporter'
 import ChristiesLotImporter from '@/components/artwork/ChristiesLotImporter'
 import PhillipsLotImporter from '@/components/artwork/PhillipsLotImporter'
+import { formatDisplayDate } from '@/lib/displayDate'
 import { parsedLot, sourceUrl } from '../fixtures/sothebysLot'
 import { parsedLot as christiesLot } from '../fixtures/christiesLot'
 import { parsedLot as phillipsLot } from '../fixtures/phillipsLot'
@@ -48,7 +49,7 @@ describe.each([
     await click(`Read ${house} lot`)
     expect(container.querySelectorAll('img')).toHaveLength(parsedLot.images.length)
     expect(container.textContent).toContain(String(parsedLot.estimate_low))
-    expect(container.textContent).toContain(`${parsedLot.sale_date} ${parsedLot.sale_time}`)
+    expect(container.textContent).toContain(`${formatDisplayDate(parsedLot.sale_date)} ${parsedLot.sale_time}`)
     expect(container.textContent).toContain(`Sale date and time (local — ${parsedLot.location})`)
     expect(container.textContent).not.toContain('Europe/Zurich')
     expect(container.textContent).toContain('Videos are ignored.')

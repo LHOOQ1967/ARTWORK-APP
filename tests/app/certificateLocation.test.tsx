@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CertificateAddress, CertificateLocationHistory } from '@/components/artwork/CertificateLocation'
+import { formatDisplayDateTime } from '@/lib/displayDate'
 
 const mocks = vi.hoisted(() => ({ from: vi.fn(), single: vi.fn(), range: vi.fn(), limit: vi.fn() }))
 vi.mock('@/lib/supabaseBrowser', () => ({ supabase: { from: mocks.from } }))
@@ -61,7 +62,7 @@ describe('certificate location and history', () => {
     expect(dialog.textContent).toContain('Office / Safe')
     expect(dialog.textContent).toContain('Client / Home')
     expect(dialog.textContent).toContain('editor@example.com')
-    expect(dialog.textContent).toContain('24/10/2026')
+    expect(dialog.textContent).toContain(formatDisplayDateTime('2026-10-24T10:00:00Z', { seconds: true }))
     expect(dialog.textContent).toContain('initial record')
     expect(chain.eq).toHaveBeenCalledWith('artwork_id', 'artwork-1')
     await act(async () => dialog.querySelector('button')!.click())

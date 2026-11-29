@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabaseBrowser'
 import { fetchPendingInvoiceDestinationCount } from '@/lib/pendingInvoiceDestination'
 import { useSessionProfile } from '@/contexts/SessionContext'
 import { useClientFilter } from '@/contexts/ClientFilterContext'
+import { formatDisplayDateTime } from '@/lib/displayDate'
 
 type CommentNotification = {
   kind: 'comment'
@@ -48,10 +49,7 @@ function notificationSeenKey(notification: MenuNotification) {
 }
 
 function formatNotificationDate(value: string) {
-  return new Intl.DateTimeFormat('fr-CH', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(new Date(value))
+  return formatDisplayDateTime(value)
 }
 
 function getCommentPreview(html: string) {

@@ -3,9 +3,12 @@
 import { formatArtworkYears } from '@/lib/artworkYears'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { privateImageUrl } from '@/lib/privateImageUrl'
-import { useClientFilter } from '@/contexts/ClientFilterContext'
+import ValuationFilters, { useValuationArtworks } from '@/components/artwork/ValuationFilters'
+import type { InventoryBuyer } from '@/lib/inventoryBuyers'
+import { defaultValuationExpertId, suggestedSecondValuationExpertId } from '@/lib/valuationExperts'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 type Contact = {
   id: string
@@ -14,12 +17,19 @@ type Contact = {
   last_name: string | null
 }
 
-type Artwork = {
+type Artwork = InventoryBuyer & {
   id: string
   image_url: string | null
   title: string | null
   year_execution: number | null
   year_execution_start?: number | null
+  medium: string | null
+  signature: string | null
+  edition: string | null
+  height_cm: number | null
+  width_cm: number | null
+  depth_cm: number | null
+  notes: string | null
   date_acquisition: string | null
   cost_amount: number | null
   cost_currency: string | null
@@ -37,10 +47,37 @@ type Valuation = {
   artwork_id: string
   expert_contact_id: string
   valuation_date: string
+  created_at?: string | null
   amount: number
   currency: string
   notes: string | null
   expert: Contact | null
+}
+
+type Sort =
+  | { key: 'artist' | 'acquisitionDate' | 'acquisitionCost'; direction: 'asc' | 'desc' }
+  | { key: 'valuation'; date: string; expertId: string; direction: 'asc' | 'desc' }
+
+function SortHeader({ label, sortLabel, active, direction, onClick, rowSpan, dateGroupStart }: {
+  label: string
+  sortLabel?: string
+  active: boolean
+  direction: 'asc' | 'desc'
+  onClick: () => void
+  rowSpan?: number
+  dateGroupStart?: boolean
+}) {
+  return (
+    <th className={`p-3${dateGroupStart ? ' valuation-date-start' : ''}`} scope="col" rowSpan={rowSpan} aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" className="table-sort-button text-left select-none" onClick={onClick}
+        aria-label={`Sort by ${sortLabel ?? label}`} title={`Sort by ${sortLabel ?? label}`}>
+        {label}<span aria-hidden="true" className={active ? 'ml-1 text-black' : 'ml-1 text-gray-300'}>
+          {active ? (direction === 'asc' ? '↑' : '↓') : '↕'}
+        </span>
+      </button>
+      <span className="print-text">{label}</span>
+    </th>
+  )
 }
 
 function contactLabel(contact: Contact | null) {
@@ -52,24 +89,6 @@ function contactLabel(contact: Contact | null) {
   )
 }
 
-function normalizedContactLabel(contact: Contact) {
-  return contactLabel(contact)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]/gi, '')
-    .toLocaleLowerCase('fr')
-}
-
-function preferredExpertId(contacts: Contact[], name: string) {
-  const normalizedName = name
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]/gi, '')
-    .toLocaleLowerCase('fr')
-
-  return contacts.find((contact) => normalizedContactLabel(contact) === normalizedName)?.id ?? ''
-}
-
 function artworkLabel(artwork: Artwork | undefined) {
   if (!artwork) return 'Œuvre supprimée'
   const artist = artwork.artist
@@ -77,6 +96,24 @@ function artworkLabel(artwork: Artwork | undefined) {
     : ''
   const title = [artwork.title, formatArtworkYears(artwork.year_execution, artwork.year_execution_start)].filter(Boolean).join(', ')
   return [artist, title].filter(Boolean).join(' — ') || 'Œuvre sans titre'
+}
+
+function artworkDescription(artwork: Artwork) {
+  const year = formatArtworkYears(artwork.year_execution, artwork.year_execution_start)
+  // Historical imports preserve approximate years on the first line of the notes.
+  const firstNote = artwork.notes?.split('\n')[0]?.trim()
+  const approximateYear = !artwork.year_execution_start && year &&
+    firstNote?.toLowerCase() === `circa ${year}`
+  const title = [artwork.title, approximateYear ? firstNote : year].filter(Boolean).join(', ')
+  const dimensions = [artwork.height_cm, artwork.width_cm, artwork.depth_cm]
+    .filter((value): value is number => value != null && Number.isFinite(value) && value > 0)
+  return [
+    title,
+    artwork.medium,
+    artwork.signature,
+    dimensions.length ? `${dimensions.join(' x ')} cm` : null,
+    artwork.edition,
+  ].filter((line): line is string => Boolean(line?.trim()))
 }
 
 function compareArtworks(first: Artwork | undefined, second: Artwork | undefined) {
@@ -93,16 +130,6 @@ function compareArtworks(first: Artwork | undefined, second: Artwork | undefined
   )
 }
 
-function formatDate(date: string | null) {
-  if (!date) return '—'
-
-  return new Intl.DateTimeFormat('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(new Date(`${date}T00:00:00`))
-}
-
 function formatAmount(amount: number, currency: string) {
   return `${currency} ${new Intl.NumberFormat('fr-CH', {
     maximumFractionDigits: 2,
@@ -110,8 +137,9 @@ function formatAmount(amount: number, currency: string) {
 }
 
 function getTotalAcquisitionCost(artwork: Artwork) {
+  if (artwork.cost_amount === null) return null
   const foreignSubtotal =
-    (artwork.cost_amount ?? 0) + (artwork.commission_blondeau ?? 0)
+    artwork.cost_amount + (artwork.commission_blondeau ?? 0)
   const fees = artwork.purchase_cost ?? 0
 
   if (foreignSubtotal === 0) return fees
@@ -125,100 +153,23 @@ function formatTotalAcquisitionCost(artwork: Artwork) {
   return total === null ? '—' : formatAmount(total, 'EUR')
 }
 
-function latestValuations(
-  valuations: Valuation[],
-  artworkId: string,
-  expertId: string
-) {
-  return valuations
-    .filter(
-      (valuation) =>
-        valuation.artwork_id === artworkId &&
-        valuation.expert_contact_id === expertId
-    )
-    .sort((first, second) =>
-      second.valuation_date.localeCompare(first.valuation_date)
-    )
-    .slice(0, 5)
-}
-
-function valuationTotalsByYear(
-  valuations: Valuation[],
-  artworkIds: Set<string>,
-  expertId: string
-) {
-  const totals = new Map<string, Map<string, number>>()
-
-  for (const valuation of valuations) {
-    if (
-      valuation.expert_contact_id !== expertId ||
-      !artworkIds.has(valuation.artwork_id)
-    ) {
-      continue
-    }
-
-    const year = valuation.valuation_date.slice(0, 4)
-    const yearlyTotals = totals.get(year) ?? new Map<string, number>()
-    yearlyTotals.set(
-      valuation.currency,
-      (yearlyTotals.get(valuation.currency) ?? 0) + valuation.amount
-    )
-    totals.set(year, yearlyTotals)
-  }
-
-  return [...totals.entries()]
-    .sort(([firstYear], [secondYear]) => secondYear.localeCompare(firstYear))
-    .map(([year, amounts]) => ({
-      year,
-      amounts: [...amounts.entries()].sort(([firstCurrency], [secondCurrency]) =>
-        firstCurrency.localeCompare(secondCurrency)
-      ),
-    }))
-}
-
-function acquisitionTotalsByValuationYear(
-  valuations: Valuation[],
-  artworks: Artwork[],
-  expertIds: string[]
-) {
-  const artworkIdsByYear = new Map<string, Set<string>>()
-  const selectedExperts = new Set(expertIds.filter(Boolean))
-
-  for (const valuation of valuations) {
-    if (!selectedExperts.has(valuation.expert_contact_id)) continue
-
-    const year = valuation.valuation_date.slice(0, 4)
-    const artworkIds = artworkIdsByYear.get(year) ?? new Set<string>()
-    artworkIds.add(valuation.artwork_id)
-    artworkIdsByYear.set(year, artworkIds)
-  }
-
-  const artworksById = new Map(artworks.map((artwork) => [artwork.id, artwork]))
-  return new Map(
-    [...artworkIdsByYear.entries()].map(([year, artworkIds]) => [
-      year,
-      [...artworkIds].reduce((total, artworkId) => {
-        const artwork = artworksById.get(artworkId)
-        return total + (artwork ? (getTotalAcquisitionCost(artwork) ?? 0) : 0)
-      }, 0),
-    ])
-  )
-}
-
 export default function ValuationsHistoryPage() {
-  const { matchesClient } = useClientFilter()
   const [allArtworks, setArtworks] = useState<Artwork[]>([])
-  const artworks = useMemo(
-    () => allArtworks.filter((artwork) => matchesClient(artwork.id)),
-    [allArtworks, matchesClient]
-  )
+  const [buyerId, setBuyerId] = useState('')
+  const { clientArtworks, filteredArtworks: artworks, effectiveBuyerId } = useValuationArtworks(allArtworks, buyerId)
   const [contacts, setContacts] = useState<Contact[]>([])
   const [valuations, setValuations] = useState<Valuation[]>([])
-  const [firstExpertId, setFirstExpertId] = useState('')
-  const [secondExpertId, setSecondExpertId] = useState('')
+  const [firstExpertId, setFirstExpertId] = useState<string | null>(null)
+  const [secondExpertId, setSecondExpertId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [showAcquisitionCost, setShowAcquisitionCost] = useState(true)
+  const [historyMode, setHistoryMode] = useState<'all' | 'latest'>('all')
+  const [sort, setSort] = useState<Sort>({ key: 'artist', direction: 'asc' })
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
+  const [exportError, setExportError] = useState('')
+  const [exportReady, setExportReady] = useState(false)
 
   useEffect(() => {
     async function loadData() {
@@ -245,19 +196,14 @@ export default function ValuationsHistoryPage() {
 
   const availableExperts = contacts
 
-  const displayedFirstExpertId =
-    firstExpertId ||
-    preferredExpertId(availableExperts, 'Paul Coulon') ||
-    availableExperts[0]?.id ||
-    ''
-  const displayedSecondExpertId =
-    secondExpertId ||
-    preferredExpertId(availableExperts, 'Blondeau & Cie') ||
-    preferredExpertId(availableExperts, 'Blodneau & Cie') ||
-    availableExperts.find((contact) => contact.id !== displayedFirstExpertId)?.id ||
-    ''
+  const displayedFirstExpertId = firstExpertId ?? defaultValuationExpertId(availableExperts)
+  const displayedSecondExpertId = useMemo(
+    () => secondExpertId ?? suggestedSecondValuationExpertId(contacts, artworks, valuations, displayedFirstExpertId),
+    [secondExpertId, contacts, artworks, valuations, displayedFirstExpertId]
+  )
+  const selectedExpertIds = [displayedFirstExpertId, displayedSecondExpertId].filter(Boolean)
 
-  const rows = useMemo(() => {
+  const filteredRows = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase('fr')
     return artworks
       .filter((artwork) => {
@@ -266,88 +212,301 @@ export default function ValuationsHistoryPage() {
           .toLocaleLowerCase('fr')
           .includes(normalizedQuery)
       })
-      .sort((first, second) => {
-        return compareArtworks(first, second)
-      })
   }, [artworks, query])
 
-  const firstExpert =
-    contacts.find((contact) => contact.id === displayedFirstExpertId) ?? null
-  const secondExpert =
-    contacts.find((contact) => contact.id === displayedSecondExpertId) ?? null
-
-  const totalAcquisitionCost = useMemo(
-    () =>
-      rows.reduce((total, artwork) => total + (getTotalAcquisitionCost(artwork) ?? 0), 0),
-    [rows]
-  )
-
   const displayedArtworkIds = useMemo(
-    () => new Set(rows.map((artwork) => artwork.id)),
-    [rows]
+    () => new Set(filteredRows.map((artwork) => artwork.id)),
+    [filteredRows]
   )
 
-  const firstExpertYearlyTotals = useMemo(
-    () =>
-      displayedFirstExpertId
-        ? valuationTotalsByYear(valuations, displayedArtworkIds, displayedFirstExpertId)
-        : [],
-    [displayedArtworkIds, displayedFirstExpertId, valuations]
-  )
-  const secondExpertYearlyTotals = useMemo(
-    () =>
-      displayedSecondExpertId
-        ? valuationTotalsByYear(valuations, displayedArtworkIds, displayedSecondExpertId)
-        : [],
-    [displayedArtworkIds, displayedSecondExpertId, valuations]
-  )
-  const annualTotals = useMemo(() => {
-    const acquisitionTotals = acquisitionTotalsByValuationYear(valuations, rows, [
-      displayedFirstExpertId,
-      displayedSecondExpertId,
-    ])
-    const firstTotals = new Map(
-      firstExpertYearlyTotals.map(({ year, amounts }) => [year, amounts])
-    )
-    const secondTotals = new Map(
-      secondExpertYearlyTotals.map(({ year, amounts }) => [year, amounts])
-    )
-    const years = new Set([
-      ...acquisitionTotals.keys(),
-      ...firstTotals.keys(),
-      ...secondTotals.keys(),
-    ])
+  const displayedValuations = useMemo(() => {
+    const selectedExperts = new Set([displayedFirstExpertId, displayedSecondExpertId])
+    const grouped = new Map<string, Map<string, Valuation[]>>()
+    for (const valuation of valuations) {
+      if (!displayedArtworkIds.has(valuation.artwork_id) ||
+        !selectedExperts.has(valuation.expert_contact_id)) continue
+      const byExpert = grouped.get(valuation.artwork_id) ?? new Map<string, Valuation[]>()
+      const values = byExpert.get(valuation.expert_contact_id) ?? []
+      values.push(valuation)
+      byExpert.set(valuation.expert_contact_id, values)
+      grouped.set(valuation.artwork_id, byExpert)
+    }
+    for (const byExpert of grouped.values()) {
+      for (const [expertId, values] of byExpert) {
+        values.sort((first, second) => second.valuation_date.localeCompare(first.valuation_date))
+        if (historyMode === 'latest') byExpert.set(expertId, values.slice(0, 1))
+      }
+    }
+    return grouped
+  }, [displayedArtworkIds, displayedFirstExpertId, displayedSecondExpertId, historyMode, valuations])
 
-    return [...years]
-      .sort((firstYear, secondYear) => secondYear.localeCompare(firstYear))
-      .map((year) => ({
-        year,
-        acquisitionTotal: acquisitionTotals.get(year) ?? 0,
-        firstAmounts: firstTotals.get(year) ?? [],
-        secondAmounts: secondTotals.get(year) ?? [],
+  const dateTotals = useMemo(() => {
+    const totals = new Map<string, Map<string, Map<string, number>>>()
+    for (const byExpert of displayedValuations.values()) {
+      for (const values of byExpert.values()) {
+        for (const valuation of values) {
+          const experts = totals.get(valuation.valuation_date) ?? new Map<string, Map<string, number>>()
+          const amounts = experts.get(valuation.expert_contact_id) ?? new Map<string, number>()
+          amounts.set(valuation.currency, (amounts.get(valuation.currency) ?? 0) + valuation.amount)
+          experts.set(valuation.expert_contact_id, amounts)
+          totals.set(valuation.valuation_date, experts)
+        }
+      }
+    }
+    return [...totals.entries()].sort(([first], [second]) => second.localeCompare(first))
+  }, [displayedValuations])
+
+  const activeSort = useMemo<Sort>(() => {
+    if ((sort.key === 'acquisitionCost' && !showAcquisitionCost) ||
+      (sort.key === 'valuation' && (
+        (sort.expertId !== displayedFirstExpertId && sort.expertId !== displayedSecondExpertId) ||
+        !dateTotals.some(([date]) => date === sort.date)
+      ))) {
+      return { key: 'artist', direction: 'asc' }
+    }
+    return sort
+  }, [sort, showAcquisitionCost, displayedFirstExpertId, displayedSecondExpertId, dateTotals])
+
+  const rows = useMemo(() => {
+    function value(artwork: Artwork) {
+      switch (activeSort.key) {
+        case 'artist':
+          return [artwork.artist?.last_name, artwork.artist?.first_name].filter(Boolean).join(' ') || null
+        case 'acquisitionDate':
+          return artwork.date_acquisition || null
+        case 'acquisitionCost':
+          return getTotalAcquisitionCost(artwork)
+        case 'valuation':
+          return displayedValuations.get(artwork.id)?.get(activeSort.expertId)
+            ?.find(valuation => valuation.valuation_date === activeSort.date) ?? null
+      }
+    }
+
+    return [...filteredRows].sort((first, second) => {
+      const a = value(first)
+      const b = value(second)
+      if (a == null || b == null) {
+        if (a == null && b != null) return 1
+        if (b == null && a != null) return -1
+      } else {
+        let comparison: number
+        if (typeof a === 'object' && typeof b === 'object') {
+          const currency = a.currency.localeCompare(b.currency)
+          if (currency) return currency
+          comparison = a.amount - b.amount
+        } else if (typeof a === 'number' && typeof b === 'number') {
+          comparison = a - b
+        } else {
+          comparison = String(a).localeCompare(String(b), 'en', { sensitivity: 'base', numeric: true })
+        }
+        if (comparison) return activeSort.direction === 'asc' ? comparison : -comparison
+      }
+      return compareArtworks(first, second) || first.id.localeCompare(second.id)
+    })
+  }, [filteredRows, displayedValuations, activeSort])
+
+  const acquisitionTotal = useMemo(() => {
+    if (!rows.length) return null
+    let total = 0
+    for (const artwork of rows) {
+      const cost = getTotalAcquisitionCost(artwork)
+      if (cost === null) return null
+      total += cost
+    }
+    return total
+  }, [rows])
+
+  function changeSort(next: Omit<Extract<Sort, { key: 'valuation' }>, 'direction'> | { key: 'artist' | 'acquisitionDate' | 'acquisitionCost' }) {
+    const same = activeSort.key === next.key &&
+      (activeSort.key !== 'valuation' || (next.key === 'valuation' && activeSort.date === next.date && activeSort.expertId === next.expertId))
+    setSort({ ...next, direction: same && activeSort.direction === 'asc' ? 'desc' : 'asc' })
+  }
+
+  function valuationFor(artworkId: string, expertId: string, date: string) {
+    return displayedValuations.get(artworkId)?.get(expertId)?.find(value => value.valuation_date === date) ?? null
+  }
+
+  const columns = dateTotals.flatMap(([date]) => selectedExpertIds.map(expertId => ({
+    date, expertId, label: contactLabel(contacts.find(contact => contact.id === expertId) ?? null),
+  })))
+
+  async function exportExcel() {
+    setExportError('')
+    setExportReady(false)
+    setExporting(true)
+    try {
+      const { buildValuationHistoryWorkbook } = await import('@/lib/valuationHistoryExcel')
+      const workbook = await buildValuationHistoryWorkbook({
+        columns: columns.map(({ date, label }) => ({ date, expert: label })),
+        showAcquisitionCost,
+        acquisitionTotal,
+        rows: rows.map(artwork => ({
+          imageUrl: artwork.image_url,
+          artist: [artwork.artist?.first_name, artwork.artist?.last_name].filter(Boolean).join(' '),
+          factsheetUrl: `${window.location.origin}/artworks/print/${encodeURIComponent(artwork.id)}`,
+          description: artworkDescription(artwork).join('\n'),
+          acquisitionDate: artwork.date_acquisition,
+          acquisitionCost: getTotalAcquisitionCost(artwork),
+          valuations: columns.map(({ date, expertId }) => valuationFor(artwork.id, expertId, date)),
+        })),
+        totals: columns.map(({ date, expertId }) =>
+          [...(dateTotals.find(([key]) => key === date)?.[1].get(expertId) ?? new Map<string, number>()).entries()]
+            .sort(([first], [second]) => first.localeCompare(second))),
+      })
+      const buffer = await workbook.xlsx.writeBuffer()
+      const url = URL.createObjectURL(new Blob([new Uint8Array(buffer)], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       }))
-  }, [
-    displayedFirstExpertId,
-    displayedSecondExpertId,
-    firstExpertYearlyTotals,
-    rows,
-    secondExpertYearlyTotals,
-    valuations,
-  ])
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'valuation-history.xlsx'
+        link.click()
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+      setExportReady(true)
+    } catch (cause) {
+      console.error('EXPORT VALUATION HISTORY ERROR:', cause)
+      setExportError(cause instanceof Error ? cause.message : 'Unable to export valuation history.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  function renderTable(dates: typeof dateTotals) {
+    const headerRows = dates.length ? 2 : 1
+    return (
+      <table className="valuations-history-table w-full border-collapse text-sm"
+        style={{ '--valuation-min-width': `${33 + 9 * (Number(showAcquisitionCost) + dates.length * selectedExpertIds.length)}rem` } as CSSProperties}>
+        <colgroup>
+          <col className="valuation-image-column" />
+          <col className="valuation-acquisition-date-column" />
+          <col className="valuation-artist-column" />
+          <col />
+          {showAcquisitionCost && <col className="valuation-amount-column" />}
+        </colgroup>
+        {dates.map(([date]) => (
+          <colgroup key={date}>
+            {selectedExpertIds.map(expertId => <col key={expertId} className="valuation-amount-column" />)}
+          </colgroup>
+        ))}
+        <thead>
+          <tr className="border-y bg-gray-50 text-left">
+            <th className="p-3" rowSpan={headerRows}>Image</th>
+            <SortHeader label="Acquisition date" rowSpan={headerRows} active={activeSort.key === 'acquisitionDate'}
+              direction={activeSort.direction} onClick={() => changeSort({ key: 'acquisitionDate' })} />
+            <SortHeader label="Artist" rowSpan={headerRows} active={activeSort.key === 'artist'}
+              direction={activeSort.direction} onClick={() => changeSort({ key: 'artist' })} />
+            <th className="p-3" rowSpan={headerRows}>Title, year</th>
+            {showAcquisitionCost && (
+              <SortHeader label="Acquisition cost" rowSpan={headerRows} active={activeSort.key === 'acquisitionCost'}
+                direction={activeSort.direction} onClick={() => changeSort({ key: 'acquisitionCost' })} />
+            )}
+            {dates.map(([date]) => (
+              <th key={date} className="valuation-date-start p-3 text-center" scope="colgroup" colSpan={selectedExpertIds.length}>{formatDisplayDate(date)}</th>
+            ))}
+          </tr>
+          {dates.length > 0 && (
+            <tr className="border-b bg-gray-50 text-left">
+              {dates.flatMap(([date]) => selectedExpertIds.map((expertId, index) => {
+                const label = contactLabel(contacts.find(contact => contact.id === expertId) ?? null)
+                return (
+                  <SortHeader key={`${date}:${expertId}`} label={label} sortLabel={`${label}, ${formatDisplayDate(date)}`} dateGroupStart={index === 0}
+                    active={activeSort.key === 'valuation' && activeSort.date === date && activeSort.expertId === expertId}
+                    direction={activeSort.direction} onClick={() => changeSort({ key: 'valuation', date, expertId })} />
+                )
+              }))}
+            </tr>
+          )}
+        </thead>
+        <tbody>
+          {rows.map(artwork => {
+            const description = artworkDescription(artwork)
+            const artist = [artwork.artist?.first_name, artwork.artist?.last_name].filter(Boolean).join(' ')
+            return (
+              <tr key={artwork.id} className="border-b align-top">
+                <td className="p-3">
+                  {artwork.image_url ? (
+                    <img src={privateImageUrl(artwork.image_url)} alt={artwork.title ?? 'Artwork'}
+                      className="h-[4.32rem] w-[4.32rem] rounded object-contain" />
+                  ) : (
+                    <div className="flex h-[4.32rem] w-[4.32rem] items-center justify-center rounded bg-gray-100 text-xs text-gray-400">
+                      img
+                    </div>
+                  )}
+                </td>
+                <td className="valuation-acquisition-date p-3 text-right whitespace-nowrap">{formatDisplayDate(artwork.date_acquisition)}</td>
+                <td className="valuation-artist p-3">
+                  {artist ? <Link className="underline" href={`/artworks/print/${artwork.id}`}>{artist}</Link> : '—'}
+                </td>
+                <td className="p-3">
+                  {description.map((line, index) => <div key={index} className="whitespace-pre-line">{line}</div>)}
+                  {description.length === 0 && '—'}
+                </td>
+                {showAcquisitionCost && (
+                  <td className="valuation-amount p-3 text-right tabular-nums">{formatTotalAcquisitionCost(artwork)}</td>
+                )}
+                {dates.flatMap(([date]) => selectedExpertIds.map((expertId, index) => {
+                  const valuation = valuationFor(artwork.id, expertId, date)
+                  return (
+                    <td key={`${date}:${expertId}`} className={`valuation-amount p-3 text-right tabular-nums${index === 0 ? ' valuation-date-start' : ''}`}>
+                      {valuation ? formatAmount(valuation.amount, valuation.currency) : '—'}
+                    </td>
+                  )
+                }))}
+              </tr>
+            )
+          })}
+        </tbody>
+        {rows.length > 0 && (dates.length > 0 || showAcquisitionCost) && (
+          <tfoot>
+            <tr className="border-t bg-gray-50 align-top">
+              <td colSpan={4} className="p-3 text-right font-semibold">Total</td>
+              {showAcquisitionCost && (
+                <td className="valuation-amount p-3 text-right tabular-nums">
+                  {acquisitionTotal === null ? 'Incomplete (missing cost or rate)' : formatAmount(acquisitionTotal, 'EUR')}
+                </td>
+              )}
+              {dates.flatMap(([date, experts]) => selectedExpertIds.map((expertId, index) => {
+                const amounts = [...(experts.get(expertId) ?? new Map<string, number>()).entries()]
+                  .sort(([first], [second]) => first.localeCompare(second))
+                return (
+                  <td key={`${date}:${expertId}`} className={`valuation-amount p-3 text-right tabular-nums font-normal${index === 0 ? ' valuation-date-start' : ''}`}>
+                    {amounts.length ? amounts.map(([currency, amount]) => formatAmount(amount, currency)).join(' / ') : '—'}
+                  </td>
+                )
+              }))}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    )
+  }
+
+  const datesPerPrintPage = Math.max(1, Math.floor((3 - Number(showAcquisitionCost)) / Math.max(1, selectedExpertIds.length)))
+  const printDates = dateTotals.length
+    ? Array.from({ length: Math.ceil(dateTotals.length / datesPerPrintPage) }, (_, index) =>
+      dateTotals.slice(index * datesPerPrintPage, (index + 1) * datesPerPrintPage))
+    : [[]]
 
   return (
-    <div className="p-6 pt-20 space-y-6">
+    <div className="valuations-history-print p-6 pt-20 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Historique des évaluations</h1>
           <p className="text-sm text-gray-600">
-            Cinq dernières évaluations par expert et par œuvre.
+            {historyMode === 'all'
+              ? 'All valuations by expert and artwork.'
+              : 'Most recent valuation for each expert and artwork.'}
           </p>
         </div>
         <Link className="edit-button no-print" href="/valuations">
           Saisir des évaluations
         </Link>
       </div>
+
+      <ValuationFilters artworks={clientArtworks} buyerId={effectiveBuyerId} setBuyerId={setBuyerId} />
 
       <div className="no-print grid gap-3 rounded border bg-gray-50 p-4 md:grid-cols-3">
         <label className="flex flex-col gap-1 text-sm font-medium">
@@ -357,28 +516,31 @@ export default function ValuationsHistoryPage() {
             value={displayedFirstExpertId}
             onChange={(event) => setFirstExpertId(event.target.value)}
           >
-            <option value="">Sélectionner un expert</option>
+            <option value="">No expert</option>
             {availableExperts.map((contact) => (
-              <option key={contact.id} value={contact.id} disabled={contact.id === displayedSecondExpertId}>
+              <option key={contact.id} value={contact.id} disabled={secondExpertId !== null && contact.id === displayedSecondExpertId}>
                 {contactLabel(contact)}
               </option>
             ))}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
-          Expert 2
+          Expert 2 (optional)
           <select
             className="rounded border bg-white px-3 py-2"
             value={displayedSecondExpertId}
             onChange={(event) => setSecondExpertId(event.target.value)}
           >
-            <option value="">Sélectionner un expert</option>
+            <option value="">No second expert</option>
             {availableExperts.map((contact) => (
               <option key={contact.id} value={contact.id} disabled={contact.id === displayedFirstExpertId}>
                 {contactLabel(contact)}
               </option>
             ))}
           </select>
+          {secondExpertId === null && displayedSecondExpertId && (
+            <span className="text-xs font-normal text-gray-600">Selected from the latest valuation for the chosen client and buyer.</span>
+          )}
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Recherche
@@ -391,115 +553,48 @@ export default function ValuationsHistoryPage() {
         </label>
       </div>
 
-      <div className="no-print">
+      <div className="no-print flex flex-wrap gap-6">
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={showAcquisitionCost} onChange={(event) => setShowAcquisitionCost(event.target.checked)} />
+          Show acquisition cost
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={historyMode === 'all'}
+            onChange={(event) => setHistoryMode(event.target.checked ? 'all' : 'latest')} />
+          All valuations
+        </label>
+      </div>
+      <p className="text-sm text-gray-600">
+        Totals include the displayed valuations, grouped by date.
+      </p>
+      <p className="no-print text-sm text-gray-600">
+        Click a column heading to sort. Valuation amounts are grouped by currency.
+      </p>
+
+      <div className="no-print flex gap-3">
         <button type="button" className="edit-button" onClick={() => window.print()}>
           Imprimer les évaluations
+        </button>
+        <button type="button" className="edit-button" onClick={exportExcel} disabled={loading || exporting || Boolean(error)}>
+          {exporting ? 'Exporting...' : 'Export to Excel'}
         </button>
       </div>
 
       {error && <p className="rounded border border-red-300 bg-red-50 p-3 text-red-800">{error}</p>}
+      {exporting && <p className="no-print text-sm text-gray-600" role="status">Preparing Excel export...</p>}
+      {exportReady && <p className="no-print text-sm text-green-700" role="status">Excel file prepared. Your download has been requested.</p>}
+      {exportError && <p role="alert" className="no-print rounded border border-red-300 bg-red-50 p-3 text-red-800">{exportError}</p>}
       {loading ? (
         <p className="text-sm text-gray-500">Chargement…</p>
       ) : (
-        <table className="valuations-history-table w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-y bg-gray-50 text-left">
-              <th className="p-3">Image</th>
-              <th className="p-3">Date achat</th>
-              <th className="p-3">Artiste</th>
-              <th className="p-3">Titre, année</th>
-              <th className="p-3 text-right">Total coût d&apos;acquisition</th>
-              <th className="p-3">{firstExpert ? contactLabel(firstExpert) : 'Expert 1'}</th>
-              <th className="p-3">{secondExpert ? contactLabel(secondExpert) : 'Expert 2'}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((artwork) => (
-              <tr key={artwork.id} className="border-b align-top">
-                <td className="p-3">
-                  {artwork.image_url ? (
-                    <img
-                      src={privateImageUrl(artwork.image_url)}
-                      alt={artwork.title ?? 'Œuvre'}
-                      className="h-12 w-12 rounded object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-12 w-12 items-center justify-center rounded bg-gray-100 text-xs text-gray-400">
-                      img
-                    </div>
-                  )}
-                </td>
-                <td className="p-3 whitespace-nowrap">{formatDate(artwork.date_acquisition ?? '')}</td>
-                <td className="p-3">
-                  {[artwork.artist?.first_name, artwork.artist?.last_name]
-                    .filter(Boolean)
-                    .join(' ') || '—'}
-                </td>
-                <td className="p-3">
-                  {[artwork.title, formatArtworkYears(artwork.year_execution, artwork.year_execution_start)].filter(Boolean).join(', ') || '—'}
-                </td>
-                <td className="p-3 text-right tabular-nums whitespace-nowrap">
-                  {formatTotalAcquisitionCost(artwork)}
-                </td>
-                {[displayedFirstExpertId, displayedSecondExpertId].map((expertId, index) => {
-                  const expertValuations = expertId
-                    ? latestValuations(valuations, artwork.id, expertId)
-                    : []
-                  return (
-                    <td key={expertId || index} className="p-3 tabular-nums">
-                      {expertValuations.length > 0 ? (
-                        <ul className="space-y-1 whitespace-nowrap">
-                          {expertValuations.map((valuation) => (
-                            <li key={valuation.id}>
-                              {formatDate(valuation.valuation_date)} — {formatAmount(valuation.amount, valuation.currency)}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                  )
-                })}
-              </tr>
-            ))}
-          </tbody>
-          {rows.length > 0 && (
-            <tfoot>
-              <tr className="border-t-2 bg-gray-50 align-top font-semibold">
-                <td colSpan={4} className="p-3 text-right">
-                  Total général
-                </td>
-                <td className="p-3 text-right tabular-nums whitespace-nowrap">
-                  {formatAmount(totalAcquisitionCost, 'EUR')}
-                </td>
-                <td className="p-3 text-gray-500">Voir les totaux annuels ci-dessous</td>
-                <td className="p-3 text-gray-500">Voir les totaux annuels ci-dessous</td>
-              </tr>
-              {annualTotals.map(
-                ({ year, acquisitionTotal, firstAmounts, secondAmounts }) => (
-                  <tr key={year} className="border-t bg-gray-50 align-top">
-                    <td colSpan={4} className="p-3 text-right font-semibold">
-                      Total {year}
-                    </td>
-                    <td className="p-3 text-right tabular-nums whitespace-nowrap font-semibold">
-                      {formatAmount(acquisitionTotal, 'EUR')}
-                    </td>
-                    {[firstAmounts, secondAmounts].map((amounts, index) => (
-                      <td key={index} className="p-3 tabular-nums font-normal">
-                        {amounts.length > 0
-                          ? amounts
-                              .map(([currency, amount]) => formatAmount(amount, currency))
-                              .join(' / ')
-                          : '—'}
-                      </td>
-                    ))}
-                  </tr>
-                )
-              )}
-            </tfoot>
-          )}
-        </table>
+        <>
+          <div className="no-print overflow-x-auto">{renderTable(dateTotals)}</div>
+          {printDates.map((dates, index) => (
+            <div key={index} className="print-text valuations-history-print-page">
+              {renderTable(dates)}
+            </div>
+          ))}
+        </>
       )}
 
       {!loading && rows.length === 0 && (

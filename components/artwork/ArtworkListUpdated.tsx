@@ -1,6 +1,7 @@
 
 'use client'
 
+import { formatDisplayDateTime } from '@/lib/displayDate'
 import React, { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { ArtworkListItem } from '@/app/(protected)/types/artwork'
@@ -119,21 +120,6 @@ function toNullableNumber(v: unknown): number | null {
   const n = Number(v)
   return Number.isFinite(n) ? n : null
 }
-
-function formatDateTimeFrCH(value: string | null | undefined) {
-  if (!value) return '—'
-  const d = new Date(value)
-  if (isNaN(d.getTime())) return '—'
-
-  return d.toLocaleString('fr-CH', {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 
 function getUpdatedMs(item: UpdatedArtworkItem): number {
   const value = item.last_changed_at ?? item.updated_at
@@ -463,7 +449,7 @@ export default function ArtworkListUpdated({ artworks }: Props) {
 
         <tbody>
           {displayedArtworks.map(a => {
-            const updatedText = formatDateTimeFrCH(a.last_changed_at ?? a.updated_at)
+            const updatedText = formatDisplayDateTime(a.last_changed_at ?? a.updated_at)
             const proposedByText = getProposedByText(a)
             const changedFieldsText = getChangedFieldsText(a)
 

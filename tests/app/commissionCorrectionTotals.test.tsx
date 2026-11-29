@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CommissionsPage from '@/app/(protected)/commissions/page'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 const mocks = vi.hoisted(() => ({ states: [] as unknown[], index: 0 }))
 vi.mock('react', async importOriginal => ({
@@ -76,7 +77,7 @@ describe('commission correction USD totals', () => {
     const cells = [...euroRow.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)]
     expect(cells).toHaveLength(7)
     expect(header).toContain('>Rate</th><th')
-    expect(cells[0][1]).toBe('01/01/2026')
+    expect(cells[0][1]).toBe(formatDisplayDate('2026-01-01'))
     expect(cells[3][1]).toContain('<del>8 %</del>')
     expect(cells[3][1]).toContain('<p class="font-bold text-green-700">7 %</p>')
     expect(cells[4][1]).toContain("<del>EUR 1&#x27;600</del>")

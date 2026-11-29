@@ -7,6 +7,7 @@ import { useClientFilter } from '@/contexts/ClientFilterContext'
 import { fetchWithAuth } from '@/lib/fetchWithAuth'
 import { privateImageUrl } from '@/lib/privateImageUrl'
 import { buildFreeportWorkbook } from '@/lib/genevaFreeportExcel'
+import { formatDisplayDate } from '@/lib/displayDate'
 import * as XLSX from 'xlsx-js-style'
 import {
   documentFields, emptyDocument, freeportDraft, goodsDesignation, inventoryFields,
@@ -206,9 +207,7 @@ export default function GenevaFreeportPage() {
               <tbody>
                 {filteredRows.map(row => (
                   <tr key={row.id} className="border-t align-top">
-                    <td className="whitespace-nowrap p-3">{row.documents[0]?.document_date
-                      ? String(row.documents[0].document_date).split('-').reverse().join('/')
-                      : '—'}</td>
+                    <td className="whitespace-nowrap p-3">{formatDisplayDate(row.documents[0]?.document_date?.toString())}</td>
                     <td className="p-3">{row.inventory?.inventory_number ?? '—'}</td>
                     <td className="p-3">
                       {row.image_url ? (

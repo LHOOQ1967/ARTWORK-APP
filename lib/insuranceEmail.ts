@@ -1,4 +1,5 @@
 import { formatArtworkYears } from '@/lib/artworkYears'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 export type InsuranceEmailArtwork = {
   title: string | null
@@ -28,12 +29,7 @@ export function buildInsuranceEmail(artwork: InsuranceEmailArtwork) {
   const date = new Date(`${dateValue}T00:00:00Z`)
   const purchaseDate = /^\d{4}-\d{2}-\d{2}$/.test(dateValue) &&
     !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === dateValue
-    ? new Intl.DateTimeFormat('en-GB', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      timeZone: 'UTC',
-    }).format(date)
+    ? formatDisplayDate(dateValue)
     : text(null, 'Purchase date')
   const artist = text([artwork.first_name, artwork.last_name].filter(Boolean).join(' '), 'Artist')
   const title = text(artwork.title, 'Title')
