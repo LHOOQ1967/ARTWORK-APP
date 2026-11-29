@@ -21,8 +21,8 @@ through the Manager Builder, followed by a site execution-path switch.
   SHA256
   `6f285ee2a61faca4a40f2e2bae0b87273e4ee7f90f7115f6113aa7634156dd5c`;
   archive readability and the five required entries were checked. The private
-  off-server copy at `%USERPROFILE%\ArtMuse-private-backups\20261129b\` was
-  downloaded; confirming its SHA256 remains a follow-up item.
+  off-server copy at `%USERPROFILE%\ArtMuse-private-backups\20261129b\`
+  matched that SHA256.
 - Source archive: `artmuse-source-20261129b.zip`, 507 tracked files from
   `git archive HEAD`, local and uploaded SHA256
   `ebd33ccb6bd4bfcd6d1d1b7a187a1f3f4e737a0083f2ce9222f507472b0a978c`.
