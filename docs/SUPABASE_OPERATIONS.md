@@ -1082,6 +1082,15 @@ Storage HTTP 429 and transient server/gateway responses (including 544)
 are retried up to four times with bounded backoff. Failed responses log
 request IDs, relevant headers and a short redacted body excerpt; object paths,
 credentials and tokens are not logged.
+
+On 29 November 2026, repeated share write failures and near-zero available
+memory on the backup PC were traced to a Windows kernel nonpaged-pool leak
+(27 GB) that had accumulated over nine days of sustained SMB transfers.
+Windows Fast Startup preserves the kernel session across shutdowns, so the
+leak survived powering off; only an explicit **Restart** reinitialized the
+kernel and restored normal memory. If backups to the share fail with
+unexplained errors or local processes are starved of memory, check available
+memory and nonpaged pool size, and perform a real restart before retrying.
 Resume an interrupted run created by this version with:
 
 ```powershell
@@ -1145,6 +1154,113 @@ la sauvegarde.
 ### Restauration
 
 #### Isolated table-data restore test
+
+On 29 November 2026, with explicit approval, this test project was repurposed
+for Node 24 testing: the restored rows were removed from its 39 public
+tables, and the three sample Storage buckets and their nine objects were
+removed through the Storage dashboard. A subsequent inventory confirmed
+zero rows, buckets, objects and Auth users; the 39 tables and 115 public
+policies remained. The reports below describe historical tests, not the
+project's current data. The project still has a partial schema and must
+not be connected to the application or have its Data API enabled until
+the test schema and permissions are prepared and validated.
+
+On the same date, the test project revoked the `anon` and `authenticated`
+direct default privileges on future tables, sequences and functions created
+by `postgres` in `public`. Existing object grants and defaults for other
+owners were not changed. PostgreSQL's global default `PUBLIC` execution
+privilege for functions remains: revoke it on each new function before
+granting its intended access. Review effective privileges after replaying
+archived ACLs and migrations. The schema upgrade and Data API activation
+remain incomplete.
+
+The selected archived ACLs also include broad `GRANT ALL ON TABLE` statements
+for `anon` and `authenticated`. Do not replay them blindly: table privileges
+such as `TRUNCATE` are not controlled by RLS. Previous local SQL tests did not
+validate the complete effective table and sequence privileges. A restricted
+test-only ACL strategy must be rehearsed and reviewed before remote use.
+
+On 29 November 2026, the corrected rebuild candidate was fully rehearsed in a
+disposable local laboratory prepared to mirror the test project: default
+`anon`/`authenticated` privileges for `postgres` in `public` were revoked
+before the archive baseline (39 tables, 115 policies, 67 internal foreign
+keys) was restored. The candidate transaction (preflight guard, archived
+delta/Auth-FK/trigger/ACL sections, blanket function revocation, the 22
+November migrations and the final corrective revocations) completed in both
+rollback and commit forms. Effective-privilege audits confirmed zero
+`anon` table/sequence grants, zero `authenticated`
+TRUNCATE/REFERENCES/TRIGGER grants, and a service-only thumbnail cleanup
+queue; only extension internals and the archived security-helper grants
+remain executable by `anon`. Twelve of the thirteen `tests\db` suites
+passed; `artwork-buyer-email.sql` fails by design because the outbound
+dispatcher and its trigger are intentionally absent outside production.
+The thumbnail bucket row and its restrictive Storage policy predate the
+archive's November migrations and must be recreated separately on the test
+project during Storage preparation. Rehearsal fidelity notes: the archive
+was verified by SHA-256 against its manifest and read with the laboratory's
+PostgreSQL 17.12 `pg_restore` (dump version 1.16). The candidate still lacks
+remote identity/fingerprint guards; add and review them before any execution
+against the remote test project.
+
+#### Remote schema rebuild of the test project
+
+`scripts\test-rebuild-schema.ps1` applies the rehearsed candidate to the
+isolated test project only. It refuses candidate files whose SHA-256 differs
+from the scripts that passed the 29 November laboratory rehearsal, so the
+remote SQL is byte-identical to the validated one. The connection string is
+hard-coded to the test project's Session pooler and the password is prompted
+locally; the laboratory container's psql client performs the connection, so
+no local PostgreSQL installation is needed.
+
+```powershell
+& .\scripts\test-rebuild-schema.ps1                     # prepare only, no connection
+& .\scripts\test-rebuild-schema.ps1 -Execute            # remote ROLLBACK rehearsal
+& .\scripts\test-rebuild-schema.ps1 -Execute -Commit    # apply; asks to retype the project ref
+```
+
+Each run writes a private `schema-rebuild-test-<run>` report directory on
+the company share with the candidate copy, psql log and `result.json`.
+The candidate's internal preflight guard aborts before any change if the
+target has non-empty tables, views, application triggers, Auth users or
+Storage buckets/objects, so the populated production project is rejected
+even with a wrong password entry.
+
+The remote rollback rehearsal passed on 29 November 2026 at 15:19 UTC
+(report `schema-rebuild-test-20261129-161838-52caea35`) and the committed
+application succeeded at 15:21 UTC
+(report `schema-rebuild-test-20261129-162054-9142e700`). The test project
+now carries the rebuilt schema: 45 tables, 14 views, 126 policies and 34
+application triggers, with the corrected effective privileges.
+
+`scripts\test-rebuild-finalize.ps1` completes the rebuilt project with the
+same safeguards (fingerprint-pinned SQL rehearsed in the laboratory,
+hard-coded test pooler, local password prompt, private
+`schema-finalize-test-<run>` reports). In one transaction it revalidates
+effective privileges (zero `anon` table/sequence access, no
+TRUNCATE/REFERENCES/TRIGGER for `authenticated`, service-only thumbnail
+cleanup queue), creates the private `artwork-thumbnails` bucket with its
+restrictive Storage policy, and records the 93 repository migrations in
+`supabase_migrations.schema_migrations` for parity with production's
+migration history. Its guard refuses reruns and any target that does not
+match the rebuilt schema. The remote finalization rollback rehearsal and
+committed application both passed on 29 November 2026 (final report
+`schema-finalize-test-20261129-162720-d617ffda`, committed at 15:28 UTC).
+The isolated test project schema preparation is complete. Keep the Data
+API disabled until application-level validation is approved; connecting
+the application, creating fictional test data and enabling the Data API
+remain separate, explicitly approved steps of the Node 24 test plan.
+
+The partial table restore had omitted the sequence defaults for
+`artworks_change_log.id` and `library_books.legacy_no`. On 29 November 2026,
+the defaults were restored in the test project after checking that both
+tables were empty and the sequences were owned by the expected columns.
+The existing sequence values were not reset.
+
+With explicit approval, new user signups were temporarily disabled in the
+test project on 29 November 2026 and the setting was verified after reload.
+Email authentication remains enabled; Microsoft and Google remain disabled.
+Review signup settings before controlled login tests. Production Auth was not
+changed.
 
 The test project `artmuse-restore-test` has reference
 `sontvcvvtftvivysiccg`, distinct from production. Keep its Data API disabled
