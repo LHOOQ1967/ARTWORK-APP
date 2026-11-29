@@ -5,11 +5,12 @@ export function christiesLotUrl(value: unknown): string {
   if (typeof value !== 'string' || value.length > 2000) throw new Error('Enter a Christie\'s auction lot URL.')
   let url: URL
   try { url = new URL(value) } catch { throw new Error('Enter a valid Christie\'s auction lot URL.') }
-  if (url.protocol !== 'https:' || !['www.christies.com', 'christies.com'].includes(url.hostname) ||
-    url.port || url.username || url.password || !/^\/en\/lot\/lot-\d+\/?$/.test(url.pathname)) {
-    throw new Error('Use an English Christie\'s lot URL starting with https://www.christies.com/en/lot/lot-.')
+  const classic = ['www.christies.com', 'christies.com'].includes(url.hostname) && /^\/en\/lot\/lot-\d+\/?$/.test(url.pathname)
+  const onlineOnly = url.hostname === 'onlineonly.christies.com' && /^\/s\/[\w-]+\/[\w-]+\/\d+\/?$/.test(url.pathname)
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || (!classic && !onlineOnly)) {
+    throw new Error('Use an English Christie\'s lot URL starting with https://www.christies.com/en/lot/lot- or https://onlineonly.christies.com/s/.')
   }
-  url.hostname = 'www.christies.com'
+  if (classic) url.hostname = 'www.christies.com'
   url.pathname = url.pathname.replace(/\/$/, '')
   url.search = ''
   url.hash = ''
@@ -51,29 +52,33 @@ function headerJson(script: string, start: number): unknown {
 
 export function parseChristiesLot(html: string, source: string): AuctionLot {
   const sourceUrl = christiesLotUrl(source)
-  const lotId = new URL(sourceUrl).pathname.split('lot-')[1]
+  const sourcePath = new URL(sourceUrl).pathname
+  const onlineOnly = !sourcePath.startsWith('/en/lot/lot-')
+  const lotId = onlineOnly ? sourcePath.split('/').pop() : sourcePath.split('lot-')[1]
   let lot: Record<string, unknown> | null = null
   let sale: Record<string, unknown> | null = null
   for (const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
-    for (const assignment of script[1].matchAll(/window\.chrComponents\.lotHeader_\w+\s*=\s*(?=\{)/g)) {
+    for (const assignment of script[1].matchAll(/window\.chrComponents(?:\.lotHeader_\w+)?\s*=\s*(?=\{)/g)) {
       const header = headerJson(script[1], assignment.index + assignment[0].length)
-      const data = record(header) && record(header.data) ? header.data : null
+      const component = record(header) && record(header.lots) ? header.lots : header
+      const data = record(component) && record(component.data) ? component.data : null
       const exactLot = data && Array.isArray(data.lots) ? data.lots.find(item => record(item) && item.object_id === lotId) : null
-      if (record(exactLot) && data && record(data.sale)) {
+      if (record(exactLot) && data) {
         lot = exactLot
-        sale = data.sale
+        sale = record(data.sale) ? data.sale : null
         break
       }
     }
     if (lot) break
   }
-  if (!lot || !sale || !text(lot.title_primary_txt) || !text(lot.title_secondary_txt)) {
+  if (!lot || (!sale && !onlineOnly) || !text(lot.title_primary_txt) || !text(lot.title_secondary_txt)) {
     throw new Error('Christie\'s did not provide readable data for this lot. The page may be unavailable or require browser verification.')
   }
   const details = [...html.matchAll(/<chr-accordion-item\b[^>]*>([\s\S]*?)<\/chr-accordion-item>/gi)]
-    .find(item => /<div\b[^>]*\bslot=["']header["'][^>]*>\s*Details\s*<\/div>/i.test(item[1]))
+    .find(item => /<div\b[^>]*\bslot=["']header["'][^>]*>(?:\s|<!--[\s\S]*?-->)*Details(?:\s|<!--[\s\S]*?-->)*<\/div>/i.test(item[1]))
   if (!details) throw new Error('The Christie\'s artwork details section could not be identified.')
   const content = /<span\b[^>]*class=["'][^"']*\bchr-lot-section__accordion--text\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(details[1])
+    ?? /<div\b[^>]*class=["'][^"']*\bchr-lot-section__accordion--content\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i.exec(details[1])
   if (!content) throw new Error('The Christie\'s artwork description could not be identified.')
   const description = htmlLines(content[1])
   const lines = description.split('\n')
@@ -94,10 +99,23 @@ export function parseChristiesLot(html: string, source: string): AuctionLot {
     !/^(?:signed|incised|inscribed|stamped|numbered|edition|\d)/i.test(line) &&
     !/^(?:executed|painted|created|dated)\b.*\b\d{4}\b/i.test(line)) ?? null
   const estimatePublished = lot.estimate_visible === true && lot.estimate_on_request !== true
-  const currency = /\b(?:USD|GBP|EUR|HKD|CHF|CNY|SGD|AED|JPY|AUD)\b/.exec(
-    text(lot.estimate_txt) ?? text(lot.lot_estimate_txt) ?? '',
-  )?.[0] ?? null
-  const start = text(sale.start_date)
+  const estimateText = text(lot.estimate_txt) ?? text(lot.lot_estimate_txt) ?? ''
+  const currency = /\b(?:USD|GBP|EUR|HKD|CHF|CNY|SGD|AED|JPY|AUD)\b/.exec(estimateText)?.[0] ?? null
+  let estimateLow = estimatePublished ? amount(lot.estimate_low) : null
+  let estimateHigh = estimatePublished ? amount(lot.estimate_high) : null
+  if (estimatePublished && estimateLow === null && estimateHigh === null) {
+    const range = /([\d,.']+)\s*[-–]\s*(?:[A-Z]{3}\s*)?([\d,.']+)/.exec(estimateText)
+    if (range) {
+      estimateLow = amount(range[1].replace(/[,'’\s]/g, ''))
+      estimateHigh = amount(range[2].replace(/[,'’\s]/g, ''))
+    }
+  }
+  const saleTitleAttribute = /<chr-lot-header\b[^>]*\bsale_title=["']([^"']*)["']/i.exec(html)
+  const closing = text(lot.end_date)
+  const start = sale ? text(sale.start_date) : null
+  const saleDate = sale
+    ? localSaleDate(start && /(?:Z|[+-]\d{2}:\d{2})$/i.test(start) ? start : null, text(sale.location_txt), text(sale.time_zone))
+    : localSaleDate(closing && /(?:Z|[+-]\d{2}:\d{2})$/i.test(closing) ? closing : null, null, 'Etc/UTC')
   return {
     source_url: sourceUrl,
     artist_name: String(lot.title_primary_txt).replace(/\s*\((?:\d{4}\s*[-–]\s*\d{4}|(?:b\.|born)\s*\d{4})\)\s*$/i, '').trim(),
@@ -111,12 +129,12 @@ export function parseChristiesLot(html: string, source: string): AuctionLot {
     width_cm: dimension ? Number(dimension[2].replace(',', '.')) : amount(primaryImage?.width_cm),
     depth_cm: dimension?.[3] ? Number(dimension[3].replace(',', '.')) : null,
     lot: text(lot.lot_id_txt),
-    estimate_low: estimatePublished ? amount(lot.estimate_low) : null,
-    estimate_high: estimatePublished ? amount(lot.estimate_high) : null,
+    estimate_low: estimateLow,
+    estimate_high: estimateHigh,
     auction_currency: currency,
-    ...localSaleDate(start && /(?:Z|[+-]\d{2}:\d{2})$/i.test(start) ? start : null, text(sale.location_txt), text(sale.time_zone)),
-    auction_title: text(sale.title_txt),
-    location: text(sale.location_txt),
+    ...saleDate,
+    auction_title: sale ? text(sale.title_txt) : (saleTitleAttribute ? htmlLines(saleTitleAttribute[1]) || null : null),
+    location: sale ? text(sale.location_txt) : 'Online',
     notes: execution ? `Execution date: ${execution}` : '',
     images,
   }

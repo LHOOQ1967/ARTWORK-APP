@@ -108,7 +108,10 @@ document import** reuses the created artwork rather than creating a duplicate.
 The **Import** page starts with three auction columns: **1. Christie's**,
 **2. Sotheby's**, and **3. Phillips**. They wrap on smaller screens.
 Christie's accepts English lot links beginning with
-`https://www.christies.com/en/lot/lot-`, including links with breadcrumb parameters.
+`https://www.christies.com/en/lot/lot-` and online-only lot links beginning
+with `https://onlineonly.christies.com/s/`, including links with breadcrumb
+parameters. Online-only imports use the sale's closing date (UTC) and record
+the location as `Online`.
 Sotheby's accepts English lot URLs beginning with
 `https://www.sothebys.com/en/buy/auction/`.
 Phillips accepts lot links beginning with
