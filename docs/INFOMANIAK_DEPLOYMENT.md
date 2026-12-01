@@ -21,9 +21,9 @@ through the Manager Builder, followed by a site execution-path switch.
   SHA256
   `bf1374e05db79a8a0f1e45219a0084308307ac8a34d96d36df6702cba4e87df5`;
   archive readability and the five required entries were checked
-  (`CRITICAL_COUNT=5`). Verifying the off-server private copy at
-  `%USERPROFILE%\ArtMuse-private-backups\20261201\` against that SHA256 is a
-  follow-up item for the operator.
+  (`CRITICAL_COUNT=5`). The private off-server copy at
+  `%USERPROFILE%\ArtMuse-private-backups\20261201\active-release.tar`
+  matched that SHA256.
 - Source archive: `artmuse-source-20261201.zip`, 514 tracked files from
   `git archive HEAD`, local and uploaded SHA256
   `9525e6ff2f314798d355983cd54d1c1a4ecbedbf5c127add8f41e6ca81a9b3ed`.
