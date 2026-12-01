@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { privateImageUrl } from '@/lib/privateImageUrl'
 import ValuationFilters, { useValuationArtworks } from '@/components/artwork/ValuationFilters'
 import type { InventoryBuyer } from '@/lib/inventoryBuyers'
+import { inventoryLocationLabel, type InventoryLocation } from '@/lib/inventoryLocation'
 import { defaultValuationExpertId, suggestedSecondValuationExpertId } from '@/lib/valuationExperts'
 import { formatDisplayDate } from '@/lib/displayDate'
 
@@ -17,7 +18,7 @@ type Contact = {
   last_name: string | null
 }
 
-type Artwork = InventoryBuyer & {
+type Artwork = InventoryBuyer & InventoryLocation & {
   id: string
   image_url: string | null
   title: string | null
@@ -36,6 +37,8 @@ type Artwork = InventoryBuyer & {
   purchase_cost: number | null
   commission_blondeau: number | null
   fx_rate_to_eur: number | null
+  insurance_value: number | null
+  insurance_currency: string | null
   artist: {
     first_name: string | null
     last_name: string | null
@@ -163,6 +166,9 @@ export default function ValuationsHistoryPage() {
   const [secondExpertId, setSecondExpertId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [showAcquisitionCost, setShowAcquisitionCost] = useState(true)
+  const [showAcquisitionDate, setShowAcquisitionDate] = useState(true)
+  const [showLocation, setShowLocation] = useState(true)
+  const [showInsurance, setShowInsurance] = useState(false)
   const [historyMode, setHistoryMode] = useState<'all' | 'latest'>('all')
   const [sort, setSort] = useState<Sort>({ key: 'artist', direction: 'asc' })
   const [loading, setLoading] = useState(true)
@@ -258,6 +264,7 @@ export default function ValuationsHistoryPage() {
 
   const activeSort = useMemo<Sort>(() => {
     if ((sort.key === 'acquisitionCost' && !showAcquisitionCost) ||
+      (sort.key === 'acquisitionDate' && !showAcquisitionDate) ||
       (sort.key === 'valuation' && (
         (sort.expertId !== displayedFirstExpertId && sort.expertId !== displayedSecondExpertId) ||
         !dateTotals.some(([date]) => date === sort.date)
@@ -265,7 +272,7 @@ export default function ValuationsHistoryPage() {
       return { key: 'artist', direction: 'asc' }
     }
     return sort
-  }, [sort, showAcquisitionCost, displayedFirstExpertId, displayedSecondExpertId, dateTotals])
+  }, [sort, showAcquisitionCost, showAcquisitionDate, displayedFirstExpertId, displayedSecondExpertId, dateTotals])
 
   const rows = useMemo(() => {
     function value(artwork: Artwork) {
@@ -316,6 +323,16 @@ export default function ValuationsHistoryPage() {
     return total
   }, [rows])
 
+  const insuranceTotals = useMemo(() => {
+    const totals = new Map<string, number>()
+    for (const artwork of rows) {
+      if (artwork.insurance_value == null || !artwork.insurance_currency) continue
+      const currency = artwork.insurance_currency.toUpperCase()
+      totals.set(currency, (totals.get(currency) ?? 0) + artwork.insurance_value)
+    }
+    return [...totals.entries()].sort(([first], [second]) => first.localeCompare(second))
+  }, [rows])
+
   function changeSort(next: Omit<Extract<Sort, { key: 'valuation' }>, 'direction'> | { key: 'artist' | 'acquisitionDate' | 'acquisitionCost' }) {
     const same = activeSort.key === next.key &&
       (activeSort.key !== 'valuation' || (next.key === 'valuation' && activeSort.date === next.date && activeSort.expertId === next.expertId))
@@ -338,15 +355,20 @@ export default function ValuationsHistoryPage() {
       const { buildValuationHistoryWorkbook } = await import('@/lib/valuationHistoryExcel')
       const workbook = await buildValuationHistoryWorkbook({
         columns: columns.map(({ date, label }) => ({ date, expert: label })),
+        showAcquisitionDate,
         showAcquisitionCost,
+        showLocation,
+        showInsurance,
         acquisitionTotal,
         rows: rows.map(artwork => ({
           imageUrl: artwork.image_url,
           artist: [artwork.artist?.first_name, artwork.artist?.last_name].filter(Boolean).join(' '),
-          factsheetUrl: `${window.location.origin}/artworks/print/${encodeURIComponent(artwork.id)}`,
           description: artworkDescription(artwork).join('\n'),
+          location: inventoryLocationLabel(artwork),
           acquisitionDate: artwork.date_acquisition,
           acquisitionCost: getTotalAcquisitionCost(artwork),
+          insuranceValue: artwork.insurance_value,
+          insuranceCurrency: artwork.insurance_currency,
           valuations: columns.map(({ date, expertId }) => valuationFor(artwork.id, expertId, date)),
         })),
         totals: columns.map(({ date, expertId }) =>
@@ -374,16 +396,17 @@ export default function ValuationsHistoryPage() {
     }
   }
 
-  function renderTable(dates: typeof dateTotals) {
+  function renderTable(dates: typeof dateTotals, print = false) {
     const headerRows = dates.length ? 2 : 1
     return (
       <table className="valuations-history-table w-full border-collapse text-sm"
-        style={{ '--valuation-min-width': `${33 + 9 * (Number(showAcquisitionCost) + dates.length * selectedExpertIds.length)}rem` } as CSSProperties}>
+        style={{ '--valuation-min-width': `${26 + 7 * Number(showAcquisitionDate) + 10 * Number(showLocation) + 9 * (Number(showAcquisitionCost) + Number(showInsurance) + dates.length * selectedExpertIds.length)}rem` } as CSSProperties}>
         <colgroup>
           <col className="valuation-image-column" />
-          <col className="valuation-acquisition-date-column" />
+          {showAcquisitionDate && <col className="valuation-acquisition-date-column" />}
           <col className="valuation-artist-column" />
           <col />
+          {showLocation && <col className="valuation-location-column" />}
           {showAcquisitionCost && <col className="valuation-amount-column" />}
         </colgroup>
         {dates.map(([date]) => (
@@ -391,14 +414,22 @@ export default function ValuationsHistoryPage() {
             {selectedExpertIds.map(expertId => <col key={expertId} className="valuation-amount-column" />)}
           </colgroup>
         ))}
+        {showInsurance && (
+          <colgroup>
+            <col className="valuation-amount-column" />
+          </colgroup>
+        )}
         <thead>
           <tr className="border-y bg-gray-50 text-left">
             <th className="p-3" rowSpan={headerRows}>Image</th>
-            <SortHeader label="Acquisition date" rowSpan={headerRows} active={activeSort.key === 'acquisitionDate'}
-              direction={activeSort.direction} onClick={() => changeSort({ key: 'acquisitionDate' })} />
+            {showAcquisitionDate && (
+              <SortHeader label="Acquisition date" rowSpan={headerRows} active={activeSort.key === 'acquisitionDate'}
+                direction={activeSort.direction} onClick={() => changeSort({ key: 'acquisitionDate' })} />
+            )}
             <SortHeader label="Artist" rowSpan={headerRows} active={activeSort.key === 'artist'}
               direction={activeSort.direction} onClick={() => changeSort({ key: 'artist' })} />
-            <th className="p-3" rowSpan={headerRows}>Title, year</th>
+            <th className="p-3" rowSpan={headerRows}>Title, year, medium, dimensions</th>
+            {showLocation && <th className="p-3" rowSpan={headerRows}>Location</th>}
             {showAcquisitionCost && (
               <SortHeader label="Acquisition cost" rowSpan={headerRows} active={activeSort.key === 'acquisitionCost'}
                 direction={activeSort.direction} onClick={() => changeSort({ key: 'acquisitionCost' })} />
@@ -406,6 +437,9 @@ export default function ValuationsHistoryPage() {
             {dates.map(([date]) => (
               <th key={date} className="valuation-date-start p-3 text-center" scope="colgroup" colSpan={selectedExpertIds.length}>{formatDisplayDate(date)}</th>
             ))}
+            {showInsurance && (
+              <th className="valuation-date-start p-3 text-right" rowSpan={headerRows}>Insurance value</th>
+            )}
           </tr>
           {dates.length > 0 && (
             <tr className="border-b bg-gray-50 text-left">
@@ -436,14 +470,25 @@ export default function ValuationsHistoryPage() {
                     </div>
                   )}
                 </td>
-                <td className="valuation-acquisition-date p-3 text-right whitespace-nowrap">{formatDisplayDate(artwork.date_acquisition)}</td>
+                {showAcquisitionDate && (
+                  <td className="valuation-acquisition-date p-3 text-right whitespace-nowrap">{formatDisplayDate(artwork.date_acquisition)}</td>
+                )}
                 <td className="valuation-artist p-3">
-                  {artist ? <Link className="underline" href={`/artworks/print/${artwork.id}`}>{artist}</Link> : '—'}
+                  {artist
+                    ? print
+                      ? <span>{artist}</span>
+                      : <Link className="underline" href={`/artworks/print/${artwork.id}`}>{artist}</Link>
+                    : '—'}
                 </td>
                 <td className="p-3">
-                  {description.map((line, index) => <div key={index} className="whitespace-pre-line">{line}</div>)}
+                  {description.map((line, index) => (
+                    <div key={index} className={print && index === 0 ? 'whitespace-pre-line underline' : 'whitespace-pre-line'}>{line}</div>
+                  ))}
                   {description.length === 0 && '—'}
                 </td>
+                {showLocation && (
+                  <td className="p-3">{inventoryLocationLabel(artwork)}</td>
+                )}
                 {showAcquisitionCost && (
                   <td className="valuation-amount p-3 text-right tabular-nums">{formatTotalAcquisitionCost(artwork)}</td>
                 )}
@@ -455,14 +500,21 @@ export default function ValuationsHistoryPage() {
                     </td>
                   )
                 }))}
+                {showInsurance && (
+                  <td className="valuation-amount valuation-date-start p-3 text-right tabular-nums">
+                    {artwork.insurance_value != null && artwork.insurance_currency
+                      ? formatAmount(artwork.insurance_value, artwork.insurance_currency)
+                      : '—'}
+                  </td>
+                )}
               </tr>
             )
           })}
         </tbody>
-        {rows.length > 0 && (dates.length > 0 || showAcquisitionCost) && (
+        {rows.length > 0 && (dates.length > 0 || showAcquisitionCost || showInsurance) && (
           <tfoot>
             <tr className="border-t bg-gray-50 align-top">
-              <td colSpan={4} className="p-3 text-right font-semibold">Total</td>
+              <td colSpan={3 + Number(showAcquisitionDate) + Number(showLocation)} className="p-3 text-right font-semibold">Total</td>
               {showAcquisitionCost && (
                 <td className="valuation-amount p-3 text-right tabular-nums">
                   {acquisitionTotal === null ? 'Incomplete (missing cost or rate)' : formatAmount(acquisitionTotal, 'EUR')}
@@ -477,6 +529,11 @@ export default function ValuationsHistoryPage() {
                   </td>
                 )
               }))}
+              {showInsurance && (
+                <td className="valuation-amount valuation-date-start p-3 text-right tabular-nums font-normal">
+                  {insuranceTotals.length ? insuranceTotals.map(([currency, amount]) => formatAmount(amount, currency)).join(' / ') : '—'}
+                </td>
+              )}
             </tr>
           </tfoot>
         )}
@@ -484,7 +541,7 @@ export default function ValuationsHistoryPage() {
     )
   }
 
-  const datesPerPrintPage = Math.max(1, Math.floor((3 - Number(showAcquisitionCost)) / Math.max(1, selectedExpertIds.length)))
+  const datesPerPrintPage = Math.max(1, Math.floor((3 - Number(showAcquisitionCost) - Number(showInsurance)) / Math.max(1, selectedExpertIds.length)))
   const printDates = dateTotals.length
     ? Array.from({ length: Math.ceil(dateTotals.length / datesPerPrintPage) }, (_, index) =>
       dateTotals.slice(index * datesPerPrintPage, (index + 1) * datesPerPrintPage))
@@ -555,8 +612,20 @@ export default function ValuationsHistoryPage() {
 
       <div className="no-print flex flex-wrap gap-6">
         <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={showAcquisitionDate} onChange={(event) => setShowAcquisitionDate(event.target.checked)} />
+          Show acquisition date
+        </label>
+        <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={showAcquisitionCost} onChange={(event) => setShowAcquisitionCost(event.target.checked)} />
           Show acquisition cost
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={showLocation} onChange={(event) => setShowLocation(event.target.checked)} />
+          Show location
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={showInsurance} onChange={(event) => setShowInsurance(event.target.checked)} />
+          Show insurance value
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={historyMode === 'all'}
@@ -591,7 +660,7 @@ export default function ValuationsHistoryPage() {
           <div className="no-print overflow-x-auto">{renderTable(dateTotals)}</div>
           {printDates.map((dates, index) => (
             <div key={index} className="print-text valuations-history-print-page">
-              {renderTable(dates)}
+              {renderTable(dates, true)}
             </div>
           ))}
         </>

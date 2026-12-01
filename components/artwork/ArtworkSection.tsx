@@ -2360,6 +2360,20 @@ async function handleAddProposal() {
                   style={{ ...editInputStyle, width: 140 }}
                   disabled={!isEditing}
                 />
+                <input
+                  type="date"
+                  aria-label="Insurance value date"
+                  title="Date recorded in the insurance value history (today when empty)"
+                  value={artwork.insurance_date ?? ''}
+                  onChange={(e) =>
+                    setArtwork({
+                      ...artwork,
+                      insurance_date: e.target.value || null,
+                    })
+                  }
+                  style={{ ...editInputStyle, width: 160 }}
+                  disabled={!isEditing}
+                />
               </div>
             </EditRow>
 

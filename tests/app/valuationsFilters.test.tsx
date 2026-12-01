@@ -165,6 +165,37 @@ it('saves only visible artworks and retains hidden drafts', async () => {
   expect(container.querySelector<HTMLInputElement>('input[aria-label="Montant de l’évaluation de Work A"]')?.value).toBe('100')
 })
 
+it('saves corrected insurance values with the entry date and shows the latest value', async () => {
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const fetchMock = vi.mocked(fetch)
+  fetchMock.mockResolvedValueOnce(Response.json({
+    artworks, contacts, valuations: [],
+    insuranceValues: [{ id: 'ins-1', artwork_id: 'work-a', insurance_date: '2025-05-01', amount: 400, currency: 'CHF' }],
+  })).mockResolvedValueOnce(Response.json({
+    insuranceValues: [{ id: 'ins-2', artwork_id: 'work-a', insurance_date: todayIso, amount: 500, currency: 'CHF' }],
+  }))
+  await act(async () => root.render(<EntryPage />))
+  expect(container.textContent).toContain(`Latest: CHF 400 (${formatDisplayDate('2025-05-01')})`)
+  const currency = container.querySelector<HTMLSelectElement>('select[aria-label="Insurance currency for Work A"]')!
+  expect(currency.value).toBe('CHF')
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Insurance value for Work A"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '500')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const button = Array.from(container.querySelectorAll('button'))
+    .find(element => element.textContent === 'Enregistrer les évaluations')!
+  await act(async () => button.click())
+  const [url, init] = fetchMock.mock.calls[1]
+  expect(url).toBe('/api/valuations/insurance')
+  expect(JSON.parse(String(init?.body))).toEqual({
+    insuranceDate: todayIso,
+    values: [{ artworkId: 'work-a', amount: 500, currency: 'CHF' }],
+  })
+  expect(container.textContent).toContain('1 insurance value saved.')
+  expect(container.textContent).toContain(`Latest: CHF 500 (${formatDisplayDate(todayIso)})`)
+})
+
 it('saves a valuation under the default expert without requiring a selection', async () => {
   const expert = { id: 'blondeau', company_name: 'Blondeau & Cie', first_name: null, last_name: null }
   const fetchMock = vi.mocked(fetch)
@@ -208,7 +239,7 @@ it('allows either expert to be the only expert in the history and its totals', a
   expect(headings().some(label => label?.includes('Blondeau & Cie'))).toBe(false)
   expect(table().querySelector('thead')?.textContent).toContain(formatDisplayDate('2025-01-01'))
   expect(table().querySelector('thead')?.textContent).not.toContain(formatDisplayDate('2026-01-01'))
-  expect(table().querySelector('tbody tr')?.children).toHaveLength(6)
+  expect(table().querySelector('tbody tr')?.children).toHaveLength(7)
 
   await select('Expert 2 (optional)', 'blondeau')
   await select('Expert 1', '')
@@ -216,7 +247,7 @@ it('allows either expert to be the only expert in the history and its totals', a
   expect(headings().some(label => label?.includes('Blondeau & Cie'))).toBe(true)
   expect(table().querySelector('thead')?.textContent).not.toContain(formatDisplayDate('2025-01-01'))
   expect(table().querySelector('thead')?.textContent).toContain(formatDisplayDate('2026-01-01'))
-  expect(table().querySelector('tbody tr')?.children).toHaveLength(6)
+  expect(table().querySelector('tbody tr')?.children).toHaveLength(7)
 })
 
 it('does not select the same expert twice when only one contact exists', async () => {
@@ -228,7 +259,7 @@ it('does not select the same expert twice when only one contact exists', async (
   await act(async () => root.render(<HistoryPage />))
   const headings = Array.from(historyTable().querySelectorAll('thead button')).map(button => button.textContent)
   expect(headings.filter(text => text?.includes('Blondeau & Cie'))).toHaveLength(1)
-  expect(historyTable().querySelector('tbody tr')?.children).toHaveLength(6)
+  expect(historyTable().querySelector('tbody tr')?.children).toHaveLength(7)
 })
 
 it('uses the browser region for acquisition and valuation dates on screen and in print', async () => {
@@ -305,11 +336,11 @@ it('totals valuations by exact date, expert and currency for the filtered artwor
       expect(table.querySelectorAll('tfoot .valuation-date-start')).toHaveLength(expectedDates)
     }
   }
-  expectDateGroups(5)
+  expectDateGroups(6)
   const costCheckbox = Array.from(container.querySelectorAll('label'))
     .find(element => element.textContent?.trim() === 'Show acquisition cost')!.querySelector('input')!
   await act(async () => costCheckbox.click())
-  expectDateGroups(4)
+  expectDateGroups(5)
   await act(async () => costCheckbox.click())
 
   await select('Buyer', 'buyer-b')
@@ -390,6 +421,12 @@ it('sorts artworks by visible columns and links artists to the artwork factsheet
   expect(titles()).toEqual(['Work C', 'Work B', 'Work D', 'Work A'])
   const artistLink = Array.from(historyTable().querySelectorAll('tbody a')).find(link => link.textContent === 'Alice Zola')!
   expect(artistLink.getAttribute('href')).toBe('/artworks/print/work-a')
+  const printArtistCell = container.querySelector('.valuations-history-print-page .valuation-artist')!
+  expect(printArtistCell.querySelector('a')).toBeNull()
+  expect(printArtistCell.querySelector('.underline')).toBeNull()
+  const printTitleCell = container.querySelector('.valuations-history-print-page tbody tr')!.children[3]
+  expect(printTitleCell.querySelector('div.underline')).not.toBeNull()
+  expect(printTitleCell.querySelectorAll('div.underline')).toHaveLength(1)
   const dateButton = Array.from(historyTable().querySelectorAll<HTMLButtonElement>('thead button'))
     .find(button => button.title === 'Sort by Acquisition date')!
   expect(dateButton.textContent).toContain('↕')
@@ -493,7 +530,7 @@ it('can hide acquisition costs and distinguishes missing costs from zero', async
   await act(async () => root.render(<HistoryPage />))
   await select('Expert 1', 'expert')
   const rows = () => Array.from(historyTable().querySelectorAll('tbody tr'))
-  expect(rows().map(row => row.children[4].textContent)).toEqual(['—', 'EUR 225', 'EUR 0'])
+  expect(rows().map(row => row.children[5].textContent)).toEqual(['—', 'EUR 225', 'EUR 0'])
   expect(historyTable().querySelector('tfoot tr')?.children[1].textContent).toBe('Incomplete (missing cost or rate)')
   expect(container.querySelector('.valuations-history-print-page tfoot tr')?.children[1].textContent)
     .toBe('Incomplete (missing cost or rate)')
@@ -501,16 +538,49 @@ it('can hide acquisition costs and distinguishes missing costs from zero', async
   expect(historyTable().querySelector('tfoot tr')?.children[1].textContent).toBe('EUR 225')
   expect(container.querySelector('.valuations-history-print-page tfoot tr')?.children[1].textContent).toBe('EUR 225')
   await select('Buyer', '')
-  const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  const checkbox = Array.from(container.querySelectorAll('label'))
+    .find(element => element.textContent?.trim() === 'Show acquisition cost')!.querySelector('input')!
   expect(checkbox.checked).toBe(true)
   await act(async () => checkbox.click())
   expect(historyTable().querySelector('thead')?.textContent).not.toContain('Acquisition cost')
-  expect(rows()[0].children).toHaveLength(5)
-  expect(historyTable().querySelector('tfoot td')?.getAttribute('colspan')).toBe('4')
+  expect(rows()[0].children).toHaveLength(6)
+  expect(historyTable().querySelector('tfoot td')?.getAttribute('colspan')).toBe('5')
   expect(historyTable().querySelector('tfoot')?.textContent).toContain('EUR 100')
   await act(async () => checkbox.click())
   expect(historyTable().querySelector('thead')?.textContent).toContain('Acquisition cost')
-  expect(historyTable().querySelector('tfoot td')?.getAttribute('colspan')).toBe('4')
+  expect(historyTable().querySelector('tfoot td')?.getAttribute('colspan')).toBe('5')
+})
+
+it('toggles the acquisition date, location and insurance columns', async () => {
+  const insuredArtworks = [
+    { ...artworks[0], date_acquisition: '2026-01-02', insurance_value: 500, insurance_currency: 'CHF', has_ongoing_transport: true, location_contact_name: 'Geneva Freeport' },
+    { ...artworks[1], insurance_value: 100, insurance_currency: 'CHF' },
+    { ...artworks[2], insurance_value: null, insurance_currency: null },
+  ]
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ artworks: insuredArtworks, contacts, valuations: [] }))
+  await act(async () => root.render(<HistoryPage />))
+  const toggle = async (label: string) => {
+    const control = Array.from(container.querySelectorAll('label'))
+      .find(element => element.textContent?.trim() === label)?.querySelector('input')
+    if (!control) throw new Error(`Missing ${label} checkbox`)
+    await act(async () => control.click())
+  }
+  expect(historyTable().querySelector('thead')?.textContent).toContain('Acquisition date')
+  expect(historyTable().querySelector('thead')?.textContent).toContain('Location')
+  expect(historyTable().querySelector('tbody tr')?.children[4].textContent).toContain('Geneva Freeport')
+  expect(historyTable().querySelector('thead')?.textContent).not.toContain('Insurance value')
+  await toggle('Show location')
+  expect(historyTable().querySelector('thead')?.textContent).not.toContain('Location')
+  await toggle('Show acquisition date')
+  expect(historyTable().querySelector('thead')?.textContent).not.toContain('Acquisition date')
+  expect(historyTable().querySelector('tbody tr')?.children).toHaveLength(4)
+  expect(historyTable().querySelector('tfoot td')?.getAttribute('colspan')).toBe('3')
+  await toggle('Show insurance value')
+  expect(historyTable().querySelector('thead')?.textContent).toContain('Insurance value')
+  const bodyRows = Array.from(historyTable().querySelectorAll('tbody tr'))
+  expect(bodyRows.map(row => row.lastElementChild?.textContent)).toEqual(['CHF 500', 'CHF 100', '—'])
+  expect(historyTable().querySelector('tfoot tr')?.lastElementChild?.textContent).toBe('CHF 600')
+  expect(container.querySelector('.valuations-history-print-page thead')?.textContent).toContain('Insurance value')
 })
 
 it('shows the acquisition total even when no valuation is selected', async () => {

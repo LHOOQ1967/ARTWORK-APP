@@ -118,6 +118,8 @@ export type ArtworkFull = {
 
   insurance_value?: number | null
   insurance_currency?: string | null
+  /** Date used when recording the insurance value history (not persisted on artworks). */
+  insurance_date?: string | null
 
   /* ---------- auction ---------- */
   auctions?: boolean | null
@@ -315,6 +317,8 @@ export type ArtworkForm = {
   purchase_cost: number | null
   insurance_value: number | null
   insurance_currency: string | null
+  /** Date used when recording the insurance value history (not persisted on artworks). */
+  insurance_date?: string | null
 
   height_cm: number | null
   width_cm: number | null

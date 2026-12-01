@@ -50,7 +50,9 @@ type Transport = {
     title: string | null
     year_execution: number | null
     year_execution_start?: number | null
+    date_acquisition: string | null
     artist: { first_name: string | null; last_name: string | null } | null
+    buyer: ContactRef | null
     location: ContactRef | null
     location_address: Partial<ContactAddress> | null
     artwork_destination_address: Partial<ContactAddress> | null
@@ -220,13 +222,23 @@ export default function TransportsPage() {
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase()
-    return transports.filter(
-      (transport) =>
-        matchesClient(transport.artwork_id) &&
-        (!artworkIdFilter || transport.artwork_id === artworkIdFilter) &&
-        (!statusFilter || transportStatus(transport) === statusFilter) &&
-        (!needle || artworkLabel(transport.artwork).toLowerCase().includes(needle))
-    )
+    return transports
+      .filter(
+        (transport) =>
+          matchesClient(transport.artwork_id) &&
+          (!artworkIdFilter || transport.artwork_id === artworkIdFilter) &&
+          (!statusFilter || transportStatus(transport) === statusFilter) &&
+          (!needle || artworkLabel(transport.artwork).toLowerCase().includes(needle))
+      )
+      .sort((a, b) => {
+        const statusDiff =
+          STATUSES.indexOf(transportStatus(a)) - STATUSES.indexOf(transportStatus(b))
+        if (statusDiff) return statusDiff
+        // Most recent acquisitions first; artworks without a date come last.
+        const aDate = a.artwork?.date_acquisition ?? ''
+        const bDate = b.artwork?.date_acquisition ?? ''
+        return bDate.localeCompare(aDate)
+      })
   }, [transports, statusFilter, search, matchesClient, artworkIdFilter])
 
   async function run(action: () => Promise<void>) {
@@ -260,7 +272,7 @@ export default function TransportsPage() {
     <div className="p-6 pt-20 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Transports</h1>
+          <h1 className="text-2xl font-semibold">Shipments</h1>
           <p className="text-sm text-gray-600">
             Devis, instructions et livraisons des œuvres.
           </p>
@@ -446,6 +458,11 @@ function TransportCard({
           </div>
         </div>
         </div>
+        {transport.artwork?.buyer ? (
+          <p className="text-right">
+            Buyer: <span className="font-semibold">{contactLabel(transport.artwork.buyer)}</span>
+          </p>
+        ) : null}
       </div>
 
       <div>

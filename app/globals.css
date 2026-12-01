@@ -1359,12 +1359,6 @@ button:focus-visible {
    ========================================================= */
 
 @page {
-  size: A4 portrait;
-  margin: 12mm;
-}
-
-@page valuation-history {
-  size: A4 landscape;
   margin: 12mm;
 }
 
@@ -1383,6 +1377,10 @@ button:focus-visible {
 
 .valuations-history-table .valuation-artist-column {
   width: 12rem;
+}
+
+.valuations-history-table .valuation-location-column {
+  width: 10rem;
 }
 
 .valuations-history-table .valuation-amount-column {
@@ -1415,10 +1413,6 @@ button:focus-visible {
 
 @media print {
 
-  .valuations-history-print {
-    page: valuation-history;
-  }
-
   .valuations-history-print-page + .valuations-history-print-page {
     break-before: page;
   }
@@ -1426,6 +1420,28 @@ button:focus-visible {
   .valuations-history-print .valuations-history-table {
     table-layout: fixed;
     font-size: 9px;
+  }
+
+  /* Shrink the fixed columns (with higher specificity than the screen widths)
+     so the title column keeps room in portrait and landscape. */
+  .valuations-history-print .valuations-history-table .valuation-image-column {
+    width: 8%;
+  }
+
+  .valuations-history-print .valuations-history-table .valuation-acquisition-date-column {
+    width: 9%;
+  }
+
+  .valuations-history-print .valuations-history-table .valuation-artist-column {
+    width: 14%;
+  }
+
+  .valuations-history-print .valuations-history-table .valuation-location-column {
+    width: 12%;
+  }
+
+  .valuations-history-print .valuations-history-table .valuation-amount-column {
+    width: 10%;
   }
 
   .valuations-history-print .valuations-history-table th,

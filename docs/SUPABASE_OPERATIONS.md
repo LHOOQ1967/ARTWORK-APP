@@ -108,6 +108,38 @@ nomment explicitement plusieurs contraintes `artworks_*_fkey`.
 
 ## Migrations
 
+### Market section website link
+
+`20261201224500_add_market_section_website.sql` adds an optional `website_url`
+column to `market_sections`. The Art Market page offers a Website field when
+creating or editing a section; the link opens in a new tab from the section
+header and from the fair name in the Fairs calendar (URLs without a scheme are
+opened with `https://`). No existing data or policies change. Applied to
+production on 2026-12-01 with explicit operator approval.
+
+### Artwork insurance value history
+
+`20261201221500_create_artwork_insurance_values.sql` creates
+`artwork_insurance_values` (one row per artwork and insurance date, amount and
+ISO currency, created_by, timestamps). RLS mirrors `artwork_valuations`:
+Editors/Administrators have full access, Viewers can read values for artworks
+they can view. The migration seeds the history with each artwork's current
+`artworks.insurance_value`, dated at `date_acquisition` (today when the
+acquisition date is missing); invalid stored currencies fall back to EUR.
+
+The valuations entry page saves insurance corrections through
+`POST /api/valuations/insurance`, which upserts on (artwork, date) and then
+syncs `artworks.insurance_value`/`insurance_currency` with the latest dated
+entry so the inventory, insurance and valuation history pages stay consistent.
+`PATCH /api/artworks/[id]` (used by the inventory) records a history entry
+whenever the insurance value or currency changes, using the optional
+`insurance_date` body field (today when omitted). The artwork edit form offers
+a date input next to the insurance value and records the history after saving.
+The factsheet shows the latest insurance value and the latest expert valuation,
+each with a History dialog. The valuations history page also offers a Location
+column (current location or destination, as in the inventory). Applied to
+production on 2026-12-01 with explicit operator approval.
+
 ### Client visibility for all-client Viewers
 
 Apply `20261123190000_viewer_client_visibility.sql` after
@@ -1459,10 +1491,14 @@ revoquer l'ancienne cle.
 ## Commission threshold and invoice dates
 
 Commission print buttons (main table and per-company corrections) use an isolated
-print document with a named A4 landscape page and 8mm margins. This overrides the
-application's default portrait page without changing other pages. The browser
-may hide its orientation selector when CSS specifies the page size; the intended
-commission output is always landscape, subject to printer/driver capabilities.
+print document with 8mm page margins. No named page and no `size` are declared in
+the `@page` rules: Chrome/Edge hide the paper-size and orientation selectors in the
+print dialog as soon as CSS declares any page size (even without an orientation
+keyword), and the dialog's orientation choice applies to the default page, so the
+content must not be attached to a named page. The application's global `@page`
+rule also omits `size` for the same reason; no page in the app forces a print
+orientation anymore (the valuation history Excel export still uses landscape
+page setup, which is an Excel setting, not CSS).
 
 Commission calculations use the combined qualifying annual purchases for Florac
 and Leopold Meyer, converted to USD at each acquisition date. Purchases with an

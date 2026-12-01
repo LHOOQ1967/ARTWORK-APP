@@ -83,11 +83,11 @@ export async function GET() {
   }
 
   const { supabase } = authorization
-  const [artworksResult, contactsResult, valuationsResult] = await Promise.all([
+  const [artworksResult, contactsResult, valuationsResult, insuranceResult] = await Promise.all([
     loadAllPages((offset, end) => supabase
       .from('v_inventory_bought')
       .select(
-        'id, image_url, title, year_execution, year_execution_start, date_acquisition, first_name, last_name, buyer_contact_id, company_name, buyer_first_name, buyer_last_name, cost_amount, cost_currency, purchase_cost, commission_blondeau, fx_rate_to_eur'
+        'id, image_url, title, year_execution, year_execution_start, date_acquisition, first_name, last_name, buyer_contact_id, company_name, buyer_first_name, buyer_last_name, cost_amount, cost_currency, purchase_cost, commission_blondeau, fx_rate_to_eur, has_ongoing_transport, destination_contact_id, destination_contact_name, inventory_destination_address, location_contact_name, inventory_location_address'
       )
       .order('id')
       .range(offset, end)),
@@ -105,10 +105,16 @@ export async function GET() {
       .order('valuation_date', { ascending: false })
       .order('id')
       .range(offset, end)),
+    loadAllPages((offset, end) => supabase
+      .from('artwork_insurance_values')
+      .select('id, artwork_id, insurance_date, amount, currency')
+      .order('insurance_date', { ascending: false })
+      .order('id')
+      .range(offset, end)),
   ])
 
   const error =
-    artworksResult.error ?? contactsResult.error ?? valuationsResult.error
+    artworksResult.error ?? contactsResult.error ?? valuationsResult.error ?? insuranceResult.error
 
   if (error) {
     console.error('LOAD VALUATIONS ERROR:', error)
@@ -124,12 +130,14 @@ export async function GET() {
     width_cm: number | null
     depth_cm: number | null
     notes: string | null
+    insurance_value: number | null
+    insurance_currency: string | null
   }>()
   for (let offset = 0; offset < artworks.length; offset += 100) {
     const ids = artworks.slice(offset, offset + 100).map((artwork) => artwork.id)
     const { data, error: detailsError } = await supabase
       .from('artworks')
-      .select('id, medium, signature, edition, height_cm, width_cm, depth_cm, notes')
+      .select('id, medium, signature, edition, height_cm, width_cm, depth_cm, notes, insurance_value, insurance_currency')
       .in('id', ids)
     if (detailsError) {
       console.error('LOAD VALUATION ARTWORK DETAILS ERROR:', detailsError)
@@ -153,6 +161,7 @@ export async function GET() {
     })),
     contacts: contactsResult.data ?? [],
     valuations: valuationsResult.data ?? [],
+    insuranceValues: insuranceResult.data ?? [],
   })
 }
 

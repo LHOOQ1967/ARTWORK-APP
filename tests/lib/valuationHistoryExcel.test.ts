@@ -16,15 +16,20 @@ const data: ValuationHistoryExport = {
     { date: '2025-01-01', expert: 'Blondeau & Cie' },
     { date: '2025-01-01', expert: 'Other expert' },
   ],
+  showAcquisitionDate: true,
   showAcquisitionCost: true,
+  showLocation: false,
+  showInsurance: false,
   acquisitionTotal: 123,
   rows: [{
     imageUrl: 'https://example.test/work.png',
     artist: 'Artist Name',
-    factsheetUrl: 'https://artmuse.example/artworks/print/work-id',
     description: 'Title, 1957\nBronze\nSigned\n96 x 45 cm',
+    location: '',
     acquisitionDate: '2026-10-16',
     acquisitionCost: 123,
+    insuranceValue: null,
+    insuranceCurrency: null,
     valuations: [
       { valuation_date: '2026-10-16', amount: 1200, currency: 'EUR' },
       null,
@@ -53,8 +58,12 @@ describe('valuation history Excel export', () => {
     expect(loadImage).toHaveBeenCalledWith(data.rows[0].imageUrl)
     expect(history.getRow(1).values).toContain('Acquisition cost (EUR)')
     expect(history.getCell('B3').value).toEqual(new Date('2026-10-16T00:00:00Z'))
-    expect(history.getCell('C3').value).toEqual({ text: 'Artist Name', hyperlink: data.rows[0].factsheetUrl })
-    expect(history.getCell('D3').value).toBe(data.rows[0].description)
+    expect(history.getCell('C3').value).toBe('Artist Name')
+    expect(history.getCell('C3').font?.underline).toBeFalsy()
+    const description = history.getCell('D3').value as ExcelJS.CellRichTextValue
+    expect(description.richText[0].text).toBe('Title, 1957')
+    expect(description.richText[0].font?.underline).toBeTruthy()
+    expect(description.richText.map(part => part.text).join('')).toBe(data.rows[0].description)
     expect(history.getCell('E3').value).toBe(123)
     expect(history.getCell('F1').value).toEqual(new Date('2026-10-16T00:00:00Z'))
     expect(history.getCell('F1').isMerged).toBe(true)
@@ -93,7 +102,11 @@ describe('valuation history Excel export', () => {
     expect(restored.model.media).toHaveLength(1)
     expect(records.getCell('E2').value).toBe(1200)
     expect(records.getCell('E2').numFmt).toBe('"EUR" #,##0.00')
-    expect(records.getCell('A2').value).toEqual({ text: 'Artist Name', hyperlink: data.rows[0].factsheetUrl })
+    expect(records.getCell('A2').value).toBe('Artist Name')
+    expect(records.getCell('A2').font?.underline).toBeFalsy()
+    const recordDescription = records.getCell('B2').value as ExcelJS.CellRichTextValue
+    expect(recordDescription.richText[0].text).toBe('Title, 1957')
+    expect(recordDescription.richText[0].font?.underline).toBeTruthy()
     expect(records.getCell('D2').value).toEqual(new Date('2026-10-16T00:00:00Z'))
     expect(records.getCell('D2').numFmt).toBe('mm-dd-yy')
     expect(records.getCell('F2').value).toBe('EUR')
@@ -109,6 +122,60 @@ describe('valuation history Excel export', () => {
     expect(workbook.getWorksheet('Valuation history')!.getCell('E3').border.left?.style).toBe('medium')
     await expect(buildValuationHistoryWorkbook(data, vi.fn().mockRejectedValue(new Error('Network failed'))))
       .rejects.toThrow('Unable to export the image for Title, 1957')
+  })
+
+  it('omits the acquisition date column when hidden', async () => {
+    const workbook = await buildValuationHistoryWorkbook({
+      ...data,
+      showAcquisitionDate: false,
+      rows: [{ ...data.rows[0], imageUrl: null }],
+    })
+    const sheet = workbook.getWorksheet('Valuation history')!
+    expect(sheet.getRow(1).values).not.toContain('Acquisition date')
+    expect(sheet.getCell('B3').value).toBe('Artist Name')
+    const description = sheet.getCell('C3').value as ExcelJS.CellRichTextValue
+    expect(description.richText[0].text).toBe('Title, 1957')
+    expect(sheet.getCell('C4').value).toBe('Total (EUR)')
+    expect(sheet.getCell('D4').value).toBe(123)
+    expect(sheet.getCell('E3').value).toBe(1200)
+  })
+
+  it('inserts a location column between description and cost when enabled', async () => {
+    const workbook = await buildValuationHistoryWorkbook({
+      ...data,
+      showLocation: true,
+      rows: [{ ...data.rows[0], imageUrl: null, location: 'Geneva Freeport — Route du Grand-Lancy' }],
+    })
+    const sheet = workbook.getWorksheet('Valuation history')!
+    expect(sheet.getCell('E1').value).toBe('Location')
+    expect(sheet.getCell('E3').value).toBe('Geneva Freeport — Route du Grand-Lancy')
+    expect(sheet.getCell('F3').value).toBe(123)
+    expect(sheet.getCell('G3').value).toBe(1200)
+    expect(sheet.getCell('D4').value).toBe('Total (EUR)')
+    expect(sheet.getCell('E4').value).toBe('')
+    expect(sheet.getCell('F4').value).toBe(123)
+    expect(sheet.getCell('G4').value).toBe(1200)
+  })
+
+  it('appends an insurance value column with per-currency totals when enabled', async () => {
+    const workbook = await buildValuationHistoryWorkbook({
+      ...data,
+      showInsurance: true,
+      rows: [{ ...data.rows[0], imageUrl: null, insuranceValue: 500, insuranceCurrency: 'CHF' }],
+    })
+    const restored = new ExcelJS.Workbook()
+    await restored.xlsx.load(await workbook.xlsx.writeBuffer())
+    const sheet = restored.getWorksheet('Valuation history')!
+    expect(sheet.getCell('J1').value).toBe('Insurance value')
+    expect(sheet.getCell('J1').isMerged).toBe(true)
+    expect(sheet.getCell('J3').value).toBe(500)
+    expect(sheet.getCell('J3').numFmt).toBe('"CHF" #,##0.00')
+    expect(sheet.getCell('D4').value).toBe('Total (EUR)')
+    expect(sheet.getCell('J4').value).toBe('')
+    expect(sheet.getCell('D5').value).toBe('Total (CHF)')
+    expect(sheet.getCell('J5').value).toBe(500)
+    expect(sheet.getCell('J3').border.left?.style).toBe('medium')
+    expect(sheet.getCell('J3').border.right?.style).toBe('medium')
   })
 
   it('exports the complete original image instead of the cropped list thumbnail', async () => {

@@ -281,11 +281,12 @@ describe('factsheet auction prices', () => {
     expect(html).not.toContain('/2026')
   })
 
-  it('shows edition after signature', () => {
-    const html = render({ signature: 'Signed lower right', edition: '3/10' })
+  it('shows edition after dimensions', () => {
+    const html = render({ signature: 'Signed lower right', edition: '3/10', height_cm: 96, width_cm: 45 })
     expect(html).toContain('>3/10</div>')
     expect(html).not.toContain('Edition:')
-    expect(html.indexOf('Signed lower right')).toBeLessThan(html.indexOf('>3/10</div>'))
+    expect(html.indexOf('96 × 45')).toBeGreaterThan(-1)
+    expect(html.indexOf('96 × 45')).toBeLessThan(html.indexOf('>3/10</div>'))
   })
 
   it('hides edition when it is not provided', () => {

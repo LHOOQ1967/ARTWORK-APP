@@ -22,6 +22,7 @@ import { privateImageUrl } from '@/lib/privateImageUrl'
 import { supabase } from '@/lib/supabaseBrowser'
 import { QualityHistory } from './ArtworkQuality'
 import { CertificateAddress, CertificateLocationHistory } from './CertificateLocation'
+import { ArtworkValueSummary } from './ArtworkValueHistory'
 import ArtworkLocationHistory from './ArtworkLocationHistory'
 import {
   isHeirConditionReportDocumentLabel,
@@ -619,15 +620,16 @@ const displayTitle = (() => {
       )}
 
       {/* ✅ Dimensions */}
-      {artwork.edition && (
-        <div style={{ fontSize: '1.2rem' }}>{artwork.edition}</div>
-      )}
-
       {artwork.height_cm && (
         <div style={{ fontSize: '1.2rem', marginBottom: 5 }}>
           {artwork.height_cm} × {artwork.width_cm}
           {artwork.depth_cm ? ` × ${artwork.depth_cm}` : ''} cm
         </div>
+      )}
+
+      {/* ✅ Edition */}
+      {artwork.edition && (
+        <div style={{ fontSize: '1.2rem', marginBottom: 5 }}>{artwork.edition}</div>
       )}
 
 
@@ -996,6 +998,9 @@ const displayTitle = (() => {
         />
         )}
 
+        <ArtworkValueSummary artworkId={artwork.id} kind="valuation" />
+        <ArtworkValueSummary artworkId={artwork.id} kind="insurance" />
+
         {artwork.commission_initial_amount !== null &&
           artwork.commission_initial_amount !== undefined &&
           artwork.commission_corrected_invoiced_at &&
@@ -1049,19 +1054,6 @@ const displayTitle = (() => {
         />
         )}
 
-
-        {artwork.insurance_value && (
-        <InfoRowShort
-          label="Insurance"
-          value={
-            artwork.insurance_value
-              ? `${artwork.insurance_currency} ${new Intl.NumberFormat('fr-CH').format(
-                  artwork.insurance_value
-                )}`
-              : null
-          }
-        />
-        )}
 
 {artwork.destination && (
   <InfoRow

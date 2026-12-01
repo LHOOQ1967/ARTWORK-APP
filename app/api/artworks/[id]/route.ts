@@ -140,6 +140,21 @@ export async function PATCH(
     )
   }
 
+  // Optional date for the insurance value history entry (not an artworks column).
+  const insuranceDateInput = body.insurance_date
+  if (
+    insuranceDateInput !== undefined &&
+    insuranceDateInput !== null &&
+    (typeof insuranceDateInput !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(insuranceDateInput) ||
+      Number.isNaN(new Date(`${insuranceDateInput}T00:00:00Z`).getTime()))
+  ) {
+    return NextResponse.json(
+      { error: 'The insurance date must be an ISO date (YYYY-MM-DD)' },
+      { status: 400 }
+    )
+  }
+
   const editableFields = [
     'title',
     'medium',
@@ -210,6 +225,23 @@ export async function PATCH(
     )
   }
 
+  const touchesInsurance =
+    Object.prototype.hasOwnProperty.call(body, 'insurance_value') ||
+    Object.prototype.hasOwnProperty.call(body, 'insurance_currency')
+  let previousInsurance: { insurance_value: number | null; insurance_currency: string | null } | null = null
+  if (touchesInsurance) {
+    const { data: current, error: currentError } = await supabase
+      .from('artworks')
+      .select('insurance_value, insurance_currency')
+      .eq('id', id)
+      .maybeSingle()
+    if (currentError) {
+      console.error('LOAD CURRENT INSURANCE VALUE ERROR:', currentError)
+      return NextResponse.json({ error: currentError.message }, { status: 500 })
+    }
+    previousInsurance = current
+  }
+
   const { data, error } = await supabase
     .from('artworks')
     .update({
@@ -233,6 +265,41 @@ export async function PATCH(
       { error: error.message },
       { status: 400 }
     )
+  }
+
+  // Record the insurance value history when the value or currency changed.
+  if (
+    touchesInsurance &&
+    data &&
+    data.insurance_value != null &&
+    (previousInsurance?.insurance_value !== data.insurance_value ||
+      previousInsurance?.insurance_currency !== data.insurance_currency)
+  ) {
+    const currency = typeof data.insurance_currency === 'string' && /^[A-Za-z]{3}$/.test(data.insurance_currency)
+      ? data.insurance_currency.toUpperCase()
+      : 'EUR'
+    const insuranceDate = typeof insuranceDateInput === 'string'
+      ? insuranceDateInput
+      : new Date().toISOString().slice(0, 10)
+    const { error: historyError } = await supabase
+      .from('artwork_insurance_values')
+      .upsert(
+        {
+          artwork_id: id,
+          insurance_date: insuranceDate,
+          amount: data.insurance_value,
+          currency,
+          created_by: authorization.userId,
+        },
+        { onConflict: 'artwork_id,insurance_date' }
+      )
+    if (historyError) {
+      console.error('RECORD INSURANCE HISTORY ERROR:', historyError)
+      return NextResponse.json(
+        { error: 'Artwork saved, but the insurance value history could not be recorded.' },
+        { status: 500 }
+      )
+    }
   }
 
   await logAuditEvent({

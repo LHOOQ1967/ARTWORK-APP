@@ -27,7 +27,7 @@ const collection: DashboardLink[] = [
   { href: '/inventory/certificates', title: 'Certificate locations', subtitle: 'Contacts, addresses and history' },
   { href: '/valuations', title: 'Valuations', subtitle: 'Values and history' },
   { href: '/commissions', title: 'Commissions', subtitle: 'Fees and invoices' },
-  { href: '/transports', title: 'Transports', subtitle: 'Quotes and deliveries' },
+  { href: '/transports', title: 'Shipments', subtitle: 'Quotes and deliveries' },
   { href: '/insurance', title: 'Insurance', subtitle: 'Declaration and premium' },
 ]
 

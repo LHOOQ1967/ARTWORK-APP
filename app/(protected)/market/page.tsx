@@ -44,6 +44,7 @@ type MarketSection = {
   category: MarketCategory;
   start_date: string | null;
   end_date: string | null;
+  website_url: string | null;
   notes: string | null;
   position: number;
   created_at: string;
@@ -124,8 +125,13 @@ type SectionEditState = {
   category: MarketCategory;
   startDate: string;
   endDate: string;
+  website: string;
   notes: string;
 };
+
+function websiteHref(url: string) {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
 
 function formatDate(date?: string | null) {
   return formatDisplayDate(date);
@@ -877,6 +883,7 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
     category: 'Foire' as MarketCategory,
     startDate: '',
     endDate: '',
+    website: '',
     notes: '',
   });
 
@@ -1371,6 +1378,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: sectionForm.category,
       start_date: sectionForm.startDate || null,
       end_date: sectionForm.endDate || null,
+      website_url: sectionForm.website.trim() || null,
       notes: sectionForm.notes.trim() || null,
       position: sections.length,
     });
@@ -1387,6 +1395,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: 'Foire',
       startDate: '',
       endDate: '',
+      website: '',
       notes: '',
     });
 
@@ -1402,6 +1411,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: section.category,
       startDate: section.start_date ?? '',
       endDate: section.end_date ?? '',
+      website: section.website_url ?? '',
       notes: section.notes ?? '',
     });
     setEditingItemId(null);
@@ -1436,6 +1446,7 @@ const fairCalendarSections = useMemo(() => displaySections
         category: sectionEditState.category,
         start_date: sectionEditState.startDate || null,
         end_date: sectionEditState.endDate || null,
+        website_url: sectionEditState.website.trim() || null,
         notes: sectionEditState.notes.trim() || null,
       })
       .eq('id', sectionEditState.id);
@@ -1895,7 +1906,18 @@ const fairCalendarSections = useMemo(() => displaySections
                     {formatFairDateRange(section.start_date, section.end_date)}
                   </td>
                   <td style={{ padding: '12px 10px', minWidth: '220px', verticalAlign: 'top' }}>
-                    <span style={{ fontWeight: 700, color: '#143b2d' }}>{section.title}</span>
+                    {section.website_url ? (
+                      <a
+                        href={websiteHref(section.website_url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ fontWeight: 700, color: '#143b2d', textDecoration: 'underline' }}
+                      >
+                        {section.title}
+                      </a>
+                    ) : (
+                      <span style={{ fontWeight: 700, color: '#143b2d' }}>{section.title}</span>
+                    )}
                     {section.notes ? (
                       <p
                         style={{
@@ -2214,6 +2236,16 @@ const fairCalendarSections = useMemo(() => displaySections
                   </button>
 
                   <h2 style={styles.sectionTitleText}>{section.title}</h2>
+                  {section.website_url ? (
+                    <a
+                      href={websiteHref(section.website_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: '#007a5e', textDecoration: 'underline', whiteSpace: 'nowrap' }}
+                    >
+                      Website
+                    </a>
+                  ) : null}
                 </div>
 
                 <div style={{ ...styles.metaRow, marginTop: '8px', paddingLeft: '28px' }}>
@@ -2387,6 +2419,22 @@ const fairCalendarSections = useMemo(() => displaySections
                         prev ? { ...prev, endDate: e.target.value } : prev
                       )
                     }
+                    style={styles.input}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor={`section-website-${section.id}`} style={styles.label}>Website</label>
+                  <input
+                    id={`section-website-${section.id}`}
+                    type="url"
+                    value={sectionEditState.website}
+                    onChange={(e) =>
+                      setSectionEditState((prev) =>
+                        prev ? { ...prev, website: e.target.value } : prev
+                      )
+                    }
+                    placeholder="https://www.artbasel.com"
                     style={styles.input}
                   />
                 </div>
@@ -3062,6 +3110,20 @@ const fairCalendarSections = useMemo(() => displaySections
                         style={styles.input}
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="section-website" style={styles.label}>Website</label>
+                    <input
+                      id="section-website"
+                      type="url"
+                      value={sectionForm.website}
+                      onChange={(e) =>
+                        setSectionForm((prev) => ({ ...prev, website: e.target.value }))
+                      }
+                      placeholder="https://www.artbasel.com"
+                      style={styles.input}
+                    />
                   </div>
 
                   <div>

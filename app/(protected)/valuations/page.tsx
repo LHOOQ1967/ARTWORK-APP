@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import ValuationFilters, { useValuationArtworks } from '@/components/artwork/ValuationFilters'
 import type { InventoryBuyer } from '@/lib/inventoryBuyers'
 import { defaultValuationExpertId, suggestedSecondValuationExpertId } from '@/lib/valuationExperts'
+import { formatDisplayDate } from '@/lib/displayDate'
 
 const CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP', 'HKD'] as const
 
@@ -39,10 +40,23 @@ type Valuation = {
   created_at: string
 }
 
+type InsuranceValue = {
+  id: string
+  artwork_id: string
+  insurance_date: string
+  amount: number
+  currency: string
+}
+
 type Draft = {
   amount: string
   currency: string
   notes: string
+}
+
+type InsuranceDraft = {
+  amount: string
+  currency: string
 }
 
 type ValuationEntry = {
@@ -51,6 +65,12 @@ type ValuationEntry = {
   amount: number
   currency: string
   notes: string
+}
+
+type InsuranceEntry = {
+  artworkId: string
+  amount: number
+  currency: string
 }
 
 function contactLabel(contact: Contact) {
@@ -93,10 +113,12 @@ export default function ValuationsEntryPage() {
   const { clientArtworks, filteredArtworks: artworks, effectiveBuyerId } = useValuationArtworks(allArtworks, buyerId)
   const [contacts, setContacts] = useState<Contact[]>([])
   const [valuations, setValuations] = useState<Valuation[]>([])
+  const [insuranceValues, setInsuranceValues] = useState<InsuranceValue[]>([])
   const [valuationDate, setValuationDate] = useState(today)
   const [firstExpertId, setFirstExpertId] = useState<string | null>(null)
   const [secondExpertId, setSecondExpertId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [insuranceDrafts, setInsuranceDrafts] = useState<Record<string, InsuranceDraft>>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -111,6 +133,7 @@ export default function ValuationsEntryPage() {
         artworks?: Artwork[]
         contacts?: Contact[]
         valuations?: Valuation[]
+        insuranceValues?: InsuranceValue[]
         error?: string
       }
 
@@ -122,6 +145,7 @@ export default function ValuationsEntryPage() {
         setArtworks(payload.artworks ?? [])
         setContacts(payload.contacts ?? [])
         setValuations(payload.valuations ?? [])
+        setInsuranceValues(payload.insuranceValues ?? [])
       }
       setLoading(false)
     }
@@ -185,25 +209,61 @@ export default function ValuationsEntryPage() {
     }))
   }
 
+  function insuranceDraftKey(artworkId: string) {
+    return `${valuationDate}:${artworkId}`
+  }
+
+  function existingInsurance(artworkId: string) {
+    return insuranceValues.find(
+      (value) => value.artwork_id === artworkId && value.insurance_date === valuationDate
+    )
+  }
+
+  function latestInsurance(artworkId: string) {
+    return insuranceValues
+      .filter((value) => value.artwork_id === artworkId)
+      .sort((first, second) => second.insurance_date.localeCompare(first.insurance_date))[0]
+  }
+
+  function getInsuranceDraft(artworkId: string): InsuranceDraft {
+    const draft = insuranceDrafts[insuranceDraftKey(artworkId)]
+    if (draft) return draft
+
+    const existing = existingInsurance(artworkId)
+    return {
+      amount: existing ? String(existing.amount) : '',
+      currency: existing?.currency ?? latestInsurance(artworkId)?.currency ?? 'EUR',
+    }
+  }
+
+  function updateInsuranceDraft(artworkId: string, changes: Partial<InsuranceDraft>) {
+    const key = insuranceDraftKey(artworkId)
+    setInsuranceDrafts((previous) => ({
+      ...previous,
+      [key]: { ...getInsuranceDraft(artworkId), ...changes },
+    }))
+  }
+
   async function saveValuations() {
     setError('')
     setNotice('')
 
-    if (selectedExperts.length === 0) {
-      setError('Sélectionnez au moins un expert issu des contacts.')
-      return
-    }
-
     const entries: ValuationEntry[] = []
+    const insuranceEntries: InsuranceEntry[] = []
     let hasInvalidAmount = false
+
+    function parseAmount(raw: string) {
+      const amount = Number(raw.replace(/'/g, '').replace(',', '.'))
+      return Number.isFinite(amount) && amount >= 0 ? amount : null
+    }
 
     for (const artwork of artworks) {
       for (const expertContactId of selectedExperts) {
         const draft = getDraft(artwork.id, expertContactId)
         if (draft.amount.trim() === '') continue
 
-        const amount = Number(draft.amount.replace(/'/g, '').replace(',', '.'))
-        if (!Number.isFinite(amount) || amount < 0) {
+        const amount = parseAmount(draft.amount)
+        if (amount === null) {
           hasInvalidAmount = true
           continue
         }
@@ -216,6 +276,20 @@ export default function ValuationsEntryPage() {
           notes: draft.notes,
         })
       }
+
+      const insuranceDraft = getInsuranceDraft(artwork.id)
+      if (insuranceDraft.amount.trim() !== '') {
+        const amount = parseAmount(insuranceDraft.amount)
+        if (amount === null) {
+          hasInvalidAmount = true
+        } else {
+          insuranceEntries.push({
+            artworkId: artwork.id,
+            amount,
+            currency: insuranceDraft.currency,
+          })
+        }
+      }
     }
 
     if (hasInvalidAmount) {
@@ -223,42 +297,88 @@ export default function ValuationsEntryPage() {
       return
     }
 
-    if (entries.length === 0) {
+    if (entries.length === 0 && insuranceEntries.length === 0) {
       setError('Saisissez au moins un montant avant d’enregistrer.')
       return
     }
 
     setSaving(true)
-    const response = await fetch('/api/valuations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ valuationDate, valuations: entries }),
-    })
-    const payload = (await response.json()) as {
-      valuations?: Valuation[]
-      error?: string
-    }
-    setSaving(false)
+    try {
+      let savedValuations: Valuation[] = []
+      let savedInsurance: InsuranceValue[] = []
 
-    if (!response.ok) {
-      setError(payload.error ?? 'Impossible d’enregistrer les évaluations.')
-      return
-    }
+      if (entries.length > 0) {
+        const response = await fetch('/api/valuations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ valuationDate, valuations: entries }),
+        })
+        const payload = (await response.json()) as {
+          valuations?: Valuation[]
+          error?: string
+        }
+        if (!response.ok) {
+          setError(payload.error ?? 'Impossible d’enregistrer les évaluations.')
+          return
+        }
+        savedValuations = payload.valuations ?? []
+      }
 
-    const saved = payload.valuations ?? []
-    setValuations((previous) => [
-      ...previous.filter(
-        (valuation) =>
-          !saved.some((item) => item.id === valuation.id)
-      ),
-      ...saved,
-    ])
-    setDrafts((previous) => {
-      const remaining = { ...previous }
-      for (const entry of entries) delete remaining[draftKey(entry.artworkId, entry.expertContactId)]
-      return remaining
-    })
-    setNotice(`${saved.length} évaluation${saved.length > 1 ? 's' : ''} enregistrée${saved.length > 1 ? 's' : ''}.`)
+      if (insuranceEntries.length > 0) {
+        const response = await fetch('/api/valuations/insurance', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ insuranceDate: valuationDate, values: insuranceEntries }),
+        })
+        const payload = (await response.json()) as {
+          insuranceValues?: InsuranceValue[]
+          error?: string
+        }
+        if (!response.ok) {
+          setError(payload.error ?? 'Unable to save the insurance values.')
+          return
+        }
+        savedInsurance = payload.insuranceValues ?? []
+      }
+
+      if (savedValuations.length > 0) {
+        setValuations((previous) => [
+          ...previous.filter(
+            (valuation) => !savedValuations.some((item) => item.id === valuation.id)
+          ),
+          ...savedValuations,
+        ])
+        setDrafts((previous) => {
+          const remaining = { ...previous }
+          for (const entry of entries) delete remaining[draftKey(entry.artworkId, entry.expertContactId)]
+          return remaining
+        })
+      }
+      if (savedInsurance.length > 0) {
+        setInsuranceValues((previous) => [
+          ...previous.filter(
+            (value) => !savedInsurance.some((item) => item.id === value.id)
+          ),
+          ...savedInsurance,
+        ])
+        setInsuranceDrafts((previous) => {
+          const remaining = { ...previous }
+          for (const entry of insuranceEntries) delete remaining[insuranceDraftKey(entry.artworkId)]
+          return remaining
+        })
+      }
+
+      const parts: string[] = []
+      if (savedValuations.length > 0) {
+        parts.push(`${savedValuations.length} évaluation${savedValuations.length > 1 ? 's' : ''} enregistrée${savedValuations.length > 1 ? 's' : ''}.`)
+      }
+      if (savedInsurance.length > 0) {
+        parts.push(`${savedInsurance.length} insurance value${savedInsurance.length > 1 ? 's' : ''} saved.`)
+      }
+      setNotice(parts.join(' '))
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -347,6 +467,7 @@ export default function ValuationsEntryPage() {
                       : `Expert ${index + 1}`}
                   </th>
                 ))}
+                <th className="min-w-[220px] p-3">Insurance value</th>
               </tr>
             </thead>
             <tbody>
@@ -396,6 +517,43 @@ export default function ValuationsEntryPage() {
                       </td>
                     )
                   })}
+                  {(() => {
+                    const insuranceDraft = getInsuranceDraft(artwork.id)
+                    const latest = latestInsurance(artwork.id)
+                    return (
+                      <td className="p-3">
+                        <div className="flex gap-2">
+                          <select
+                            aria-label={`Insurance currency for ${artworkLabel(artwork)}`}
+                            className="w-20 rounded border bg-white px-2 py-1"
+                            value={insuranceDraft.currency}
+                            onChange={(event) =>
+                              updateInsuranceDraft(artwork.id, { currency: event.target.value })
+                            }
+                          >
+                            {CURRENCIES.map((currency) => (
+                              <option key={currency} value={currency}>{currency}</option>
+                            ))}
+                          </select>
+                          <input
+                            aria-label={`Insurance value for ${artworkLabel(artwork)}`}
+                            className="w-full rounded border px-2 py-1 text-right"
+                            inputMode="decimal"
+                            placeholder="Amount"
+                            value={insuranceDraft.amount}
+                            onChange={(event) =>
+                              updateInsuranceDraft(artwork.id, { amount: event.target.value })
+                            }
+                          />
+                        </div>
+                        {latest && (
+                          <p className="mt-1 text-xs text-gray-500">
+                            Latest: {latest.currency} {new Intl.NumberFormat('fr-CH', { maximumFractionDigits: 2 }).format(latest.amount)} ({formatDisplayDate(latest.insurance_date)})
+                          </p>
+                        )}
+                      </td>
+                    )
+                  })()}
                 </tr>
               ))}
             </tbody>

@@ -110,4 +110,35 @@ describe('transport final invoice upload UI', () => {
     expect(container.textContent).not.toContain('Add Invoice')
     expect(container.querySelector('a[href="https://example.com/old-invoice.pdf"]')).not.toBeNull()
   })
+
+  it('shows the buyer and sorts transports by status then by acquisition date', async () => {
+    const entry = (id: string, title: string, options: {
+      arrival_date?: string | null
+      artwork?: Record<string, unknown>
+    } = {}) => ({
+      ...transport, id, artwork_id: `artwork-${id}`, final_invoice_pdf_url: null,
+      arrival_date: options.arrival_date ?? null,
+      artwork: { title, artist: null, date_acquisition: null, buyer: null, ...(options.artwork ?? {}) },
+    })
+    mocks.fetchWithAuth.mockResolvedValueOnce(Response.json({
+      transports: [
+        entry('delivered', 'Delivered work', { arrival_date: '2026-01-01' }),
+        entry('old', 'Old pending work', { artwork: { date_acquisition: '2020-01-01' } }),
+        entry('recent', 'Recent pending work', {
+          artwork: {
+            date_acquisition: '2026-01-01',
+            buyer: { id: 'buyer', company_name: 'Florac Works', first_name: null, last_name: null },
+          },
+        }),
+      ],
+      artworks: [], contacts: [], canEdit: false,
+    }))
+    await act(async () => root.render(<TransportsPage />))
+    const titles = Array.from(container.querySelectorAll('section a.underline'), link => link.textContent)
+    expect(titles).toEqual(['Recent pending work', 'Old pending work', 'Delivered work'])
+    const recentSection = Array.from(container.querySelectorAll('section'))
+      .find(section => section.textContent?.includes('Recent pending work'))!
+    expect(recentSection.textContent).toContain('Buyer: Florac Works')
+    expect(container.textContent?.indexOf('Buyer:')).toBeGreaterThan(-1)
+  })
 })

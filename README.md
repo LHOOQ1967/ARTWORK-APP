@@ -196,7 +196,8 @@ for the selected year, even when the details are collapsed on screen.
 The printed document title includes **Correction commissions**, the company
 (**Florac Works** or **Léopold Meyer**) and the selected year.
 Invoice controls and the main commissions table are excluded. The general
-Print button prints the main commissions table in A4 landscape, including
+Print button prints the main commissions table (paper size and orientation
+selectable in the print dialog, portrait or landscape), including
 all columns (also FX, invoice dates and exceptional rates). Inputs are
 rendered as values; upload/save buttons and Open invoice links are omitted
 from the printout.

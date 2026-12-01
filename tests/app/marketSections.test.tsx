@@ -33,6 +33,7 @@ const section = (id: string, title: string, category: string, startDate: string)
   category,
   start_date: startDate,
   end_date: startDate,
+  website_url: null as string | null,
   notes: null,
   position: 0,
   created_at: '2026-01-01T00:00:00Z',
@@ -153,6 +154,7 @@ describe('Art Market section auction fields', () => {
 
   it('lists only upcoming fairs in the Fairs calendar', async () => {
     mocks.sections.push(section('past-fair', 'Past fair', 'Foire', '2000-01-01'))
+    mocks.sections.push({ ...section('linked-fair', 'Linked fair', 'Foire', '2099-11-29'), website_url: 'www.artbasel.com' })
     await renderPage()
 
     const fairsButton = [...container.querySelectorAll('button')]
@@ -165,6 +167,10 @@ describe('Art Market section auction fields', () => {
     expect(table.textContent).not.toContain('Fair resource')
     expect(table.textContent).not.toContain('Auction section')
     expect(table.textContent).not.toContain('Past fair')
+    const fairLink = [...table.querySelectorAll('a')].find((link) => link.textContent === 'Linked fair')!
+    expect(fairLink.getAttribute('href')).toBe('https://www.artbasel.com')
+    expect(fairLink.getAttribute('target')).toBe('_blank')
+    expect([...table.querySelectorAll('a')].some((link) => link.textContent === 'Fair section')).toBe(false)
   })
 
   it('hides past sections until the Past heading is expanded', async () => {
