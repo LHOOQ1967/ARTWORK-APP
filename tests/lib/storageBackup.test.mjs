@@ -98,6 +98,53 @@ describe('storage backup', () => {
     await expect(verifyStorageBackup(result.directory)).resolves.toEqual({ files: 2, bytes: 10 })
   })
 
+  it('increment mode preserves a modified object version in history and downloads the new one', async () => {
+    const options = await fixture()
+    const first = await backupStorage(options)
+    const manifest = JSON.parse(await readFile(join(first.directory, 'manifest.json'), 'utf8'))
+    const inventoryFile = join(options.output, 'sql-inventory.json')
+    await writeFile(inventoryFile, JSON.stringify({
+      version: 1, source: options.url, capturedAt: new Date().toISOString(),
+      buckets: manifest.buckets,
+      files: manifest.files.map(file => ({ ...file, id: 'object-2', updatedAt: '2026-11-01T08:00:00Z' })),
+    }))
+    options.fetchImpl.mockClear()
+    const result = await backupStorage({ ...options, resume: first.directory, inventoryFile, preserveVersions: true })
+    expect(result.files).toBe(1)
+    const final = JSON.parse(await readFile(join(result.directory, 'manifest.json'), 'utf8'))
+    expect(final.complete).toBe(true)
+    expect(final.history).toHaveLength(1)
+    expect(final.history[0].archiveReason).toBe('modified')
+    expect(final.history[0].id).toBe('object-1')
+    expect(final.history[0].localFile).not.toBe(final.files[0].localFile)
+    expect(final.files[0].id).toBe('object-2')
+    expect(await readFile(join(result.directory, 'objects', final.history[0].localFile), 'utf8')).toBe('hello')
+    expect(options.fetchImpl.mock.calls.filter(([url]) => url.pathname.includes('/object/authenticated/'))).toHaveLength(1)
+    await expect(verifyStorageBackup(result.directory)).resolves.toEqual({ files: 1, bytes: 5 })
+  })
+
+  it('increment mode preserves deleted objects in history and verifies archived versions', async () => {
+    const options = await fixture()
+    const first = await backupStorage(options)
+    const manifest = JSON.parse(await readFile(join(first.directory, 'manifest.json'), 'utf8'))
+    const inventoryFile = join(options.output, 'sql-inventory.json')
+    await writeFile(inventoryFile, JSON.stringify({
+      version: 1, source: options.url, capturedAt: new Date().toISOString(),
+      buckets: manifest.buckets, files: [],
+    }))
+    const result = await backupStorage({ ...options, resume: first.directory, inventoryFile, preserveVersions: true })
+    expect(result.files).toBe(0)
+    const final = JSON.parse(await readFile(join(result.directory, 'manifest.json'), 'utf8'))
+    expect(final.complete).toBe(true)
+    expect(final.history).toHaveLength(1)
+    expect(final.history[0].archiveReason).toBe('deleted')
+    expect(await readFile(join(result.directory, 'objects', final.history[0].localFile), 'utf8')).toBe('hello')
+    await expect(readFile(join(result.directory, 'objects', manifest.files[0].localFile))).rejects.toThrow()
+    await expect(verifyStorageBackup(result.directory)).resolves.toEqual({ files: 0, bytes: 0 })
+    await writeFile(join(result.directory, 'objects', final.history[0].localFile), 'wrong')
+    await expect(verifyStorageBackup(result.directory)).rejects.toThrow('verification failed')
+  })
+
   it.each(['changed', 'deleted', 'wrong-project'])('refuses unsafe inventory reconciliation: %s', async mode => {
     const options = await fixture()
     const first = await backupStorage(options)

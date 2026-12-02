@@ -1059,7 +1059,9 @@ export Storage metadata with the locally installed PostgreSQL tools:
 & .\scripts\export-storage-inventory.ps1
 ```
 
-Enter the database password only at the local PostgreSQL prompt. This makes
+Enter the database password only at the local PostgreSQL prompt, or pass
+`-Unattended` with the password supplied through the `PGPASSWORD`
+environment variable for scheduled server execution. This makes
 a single read-only, repeatable-read transaction against `storage.objects`
 and `storage.buckets`, with query and lock timeouts. It creates a dated JSON
 inventory in the restricted company backup share, without modifying remote
@@ -1082,6 +1084,38 @@ version-preserving incremental workflow. Completion records the SQL
 inventory timestamp and validation basis: matching that dated inventory
 is not an atomic Storage snapshot or a tested restoration. No slow
 recursive remote scan is performed in this mode.
+
+#### Incremental Storage backup with version preservation
+
+`--increment` behaves like `--finalize-inventory` but handles remote
+modifications and deletions instead of refusing: before the name-keyed
+copy is replaced or dropped, the superseded version is copied to a
+version-specific hash filename, verified, and recorded in the manifest's
+`history` array with `archivedAt` and `archiveReason` (`modified` or
+`deleted`). Archived versions are never pruned and `--verify` checks their
+hashes alongside current objects. An interruption leaves either the
+original manifest entry or a valid archive; rerun to continue.
+
+```powershell
+node --env-file=.env.local scripts\backup-supabase-storage.mjs --increment '<absolute-backup-directory>' '<absolute-exported-inventory.json>'
+```
+
+The scheduled server workflow (decided 2 December 2026) runs daily at
+22:30 on SERVEUR under `BLONDEAU\svc_artmuse_backup`, after the 22:00
+database task. `run-server-storage-backup.ps1` enforces SERVEUR and the
+dedicated account SID, holds a `storage-backup.lock` separate from the
+database lock, decrypts the DPAPI envelope in memory, exports an
+unattended SQL inventory into a per-run `storage-run-<run>` container,
+then runs `--increment` with the installed
+`C:\Program Files\ArtMuseTools\node-v24.22.2-win-x64\node.exe` against
+the living store `automated\supabase-storage-incremental` and writes a
+`storage-run-<run>.json` report (files, bytes, preserved versions,
+inventory capture time). The store was seeded by moving the complete
+verified 2026-11-28 backup (16,596 files) into `automated` and renaming
+it; it is one evolving mirror with an append-only version history, not
+dated recovery points, and it has not been restore-tested. Growth is
+roughly the daily additions (currently a few MiB per day) plus archived
+versions; no retention policy is configured.
 
 The database backups shown in Supabase **Database > Backups** do not include
 Storage object contents. Back up all three ArtMuse buckets: `artwork-images`,
