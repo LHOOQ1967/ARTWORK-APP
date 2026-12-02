@@ -1120,21 +1120,6 @@ Resume an interrupted run created by this version with:
 node --env-file=.env.local scripts\backup-supabase-storage.mjs --resume "C:\DEV\artmuse\<dated-backup-directory>"
 ```
 
-In-progress backup (as of 2026-11-30 evening): the run in
-`\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\supabase-storage-2026-11-28T19-21-16-805Z-f96c4ac7`
-stopped at 14,750 of 14,981 `artwork-images` objects (the two small buckets
-and the final verification pass are still pending) because the home VPN
-tunnel kept dropping; three resume attempts on 2026-11-30 failed writing
-`manifest.json.tmp` when the share vanished. Nothing is lost. Finish it
-from a machine on the office LAN with:
-
-```powershell
-node --env-file=.env.local scripts\backup-supabase-storage.mjs --resume "\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\supabase-storage-2026-11-28T19-21-16-805Z-f96c4ac7"
-```
-
-Completion is signalled by `COMPLETE` in `backup.log` and
-`"complete": true` in `manifest.json`. Remove this note once done.
-
 Resume reuses the saved inventory and checks local file hashes before
 skipping downloads. Missing/corrupt files are downloaded again. A fresh
 remote inventory is still required before completion; its progress is saved
