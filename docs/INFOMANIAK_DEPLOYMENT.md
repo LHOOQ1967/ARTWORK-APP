@@ -399,7 +399,10 @@ dependencies or rebuild in the active directory listed above.
 - Read the active path from Manager > Advanced > General before each deployment.
   After a switch, the previous staging directory is the active production release.
   Do not assume `/sites/artmuse.ch` is still active.
-- Retain the previous complete release and a verified off-server backup.
+- Retain the previous complete release and a verified off-server backup;
+  copy the verified archive to
+  `\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\infomaniak-releases\`
+  (two most recent releases only) so it is covered by the off-site backup.
 - Keep Node upgrades, SSL/DNS changes and Supabase migrations separate.
   File rollback does not reverse database migrations.
 - Use the Node.js SFTP connection shown in the Manager, not the Apache/PHP
@@ -451,6 +454,27 @@ Download through SFTP to a private local directory outside cloud-synced folders.
 Compare `sha256sum` on the server with Windows
 `Get-FileHash -Algorithm SHA256 -LiteralPath '<local archive path>'`.
 Store the backup securely: it contains production secrets.
+
+Then copy the verified archive to the restricted company share so it is
+covered by the confirmed off-site backup, and verify the copy's hash:
+
+```powershell
+New-Item -ItemType Directory -Force -Path '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\infomaniak-releases\<yyyymmdd>' | Out-Null
+Copy-Item '<local archive path>' '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\infomaniak-releases\<yyyymmdd>\active-release.tar'
+Get-FileHash -Algorithm SHA256 -LiteralPath '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\infomaniak-releases\<yyyymmdd>\active-release.tar'
+```
+
+The hash must match the server value. Keep only the two most recent
+releases in `infomaniak-releases`; delete older ones during the copy step.
+Once the share copy is verified, the local PC copy in
+`%USERPROFILE%\ArtMuse-private-backups` may be deleted: old release
+archives have little long-term value because source is rebuilt from
+GitHub and secrets live in the vault; only the latest archives matter for
+fast rollback. Copies made before this procedure existed remain scattered
+on the office PC (23-25 November) and the laptop (29 November,
+1 December); clean them up after confirming the current release's share
+copy.
+
 Archive readability and matching checksums verify transfer integrity, not a
 complete disaster-recovery test. Supabase and external document storage need
 their own backups.
