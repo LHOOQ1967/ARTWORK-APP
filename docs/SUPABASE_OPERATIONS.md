@@ -1010,9 +1010,11 @@ quarterly restore test. The same 2 December cleanup deleted the obsolete
 `Infomaniak_ArtMuse` (26 October site copy), `artmuse-backup-20261111`
 (superseded release), two failed 28 November database runs with zero-byte
 partial dumps, and the 29 October inventory JSON, reclaiming about
-2.4 GiB. The 27 October full Storage backup is retained as the only
-second independent Storage copy until the company share's off-site backup
-coverage is confirmed; delete it only after that confirmation.
+2.4 GiB. On the same day the operator confirmed that the company share
+is included in the off-site backup, so the superseded 27 October full
+Storage backup was deleted as well; the `automated` directory (about
+2.3 GiB) now holds the live backups, alongside the small restore-test
+evidence directories from 29 October and 29 November.
 Preserve all other independent backups and restore reports.
 
 #### Independent Windows database archive
@@ -1038,9 +1040,10 @@ the UNC path rather than relying on a mapped drive in scheduled processes:
 & .\scripts\backup-supabase-database.ps1 -OutputDirectory '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde'
 ```
 
-The share is reported to have an off-site/offline backup. Confirm its
-capacity, retention, encryption and inclusion in that backup with the
-administrator. Writing to a server share from this PC does not make the
+The operator confirmed on 2 December 2026 that the share's backup
+directory is included in the off-site backup. Capacity, retention and
+encryption details of that off-site copy remain with the administrator.
+Writing to a server share from this PC does not make the
 backup job server-hosted: the PC and network must remain available.
 
 The script produces a custom-format `database.dump`, a private error log,
