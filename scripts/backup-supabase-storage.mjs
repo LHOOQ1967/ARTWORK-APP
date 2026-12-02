@@ -61,7 +61,7 @@ async function pacedFetch(...args) {
   return fetch(...args)
 }
 
-async function fileDigest(path) {
+export async function fileDigest(path) {
   const hash = createHash('sha256')
   let bytes = 0
   for await (const chunk of createReadStream(path)) {

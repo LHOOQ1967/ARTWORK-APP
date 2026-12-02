@@ -1136,6 +1136,47 @@ each, all 16,596 file hashes verified). The first scheduled runs
 (22:00 database, 22:30 storage) must still be verified from their
 reports and Task Scheduler results.
 
+#### SharePoint documents backup
+
+ArtMuse stores artwork, transport, commission and invoice documents in the
+default drive of one SharePoint site through Microsoft Graph; Supabase holds
+only their references. Microsoft retains deleted items for about 93 days and
+provides versioning, but does not protect against deletions discovered
+later, ransomware through synced clients or administrative errors, and the
+operator confirmed on 2 December 2026 that no third-party Microsoft 365
+backup exists. `backup-sharepoint-documents.mjs` therefore mirrors every
+file of that drive into a manifest-backed store with the same layout,
+version preservation (`manifest.history`) and shared `--verify` logic as
+the Supabase Storage backup:
+
+```powershell
+node --env-file=.env.local scripts\backup-sharepoint-documents.mjs --increment '<absolute-directory>'
+node scripts\backup-sharepoint-documents.mjs --verify '<backup-directory>'
+```
+
+It requires `SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`,
+`SHAREPOINT_CLIENT_SECRET` and `SHAREPOINT_SITE_ID`, enumerates the drive
+with a fresh full Graph delta listing (no stored delta token), paces
+requests, retries throttled or transient responses including token
+requests, and downloads only new or changed documents keyed by item ID
+and content tag. Renames update metadata without re-downloading. A first
+run against an empty directory downloads everything. The mirror is one
+evolving store with an append-only version history, not dated recovery
+points, and it has not been restore-tested.
+
+The scheduled server workflow runs daily at 23:00 on SERVEUR under the
+dedicated account, after the database and Storage tasks.
+`initialize-sharepoint-secrets.ps1` provisions a second LocalMachine DPAPI
+envelope, `BackupSecrets\sharepoint-backup.dpapi.json` (tenant, client,
+secret and site identifiers; create-new semantics, `-VerifyOnly`
+supported), with the same ACL checks and caveats as the Supabase envelope.
+`run-server-sharepoint-backup.ps1` enforces SERVEUR and the service
+account SID, holds `sharepoint-backup.lock`, decrypts the envelope in
+memory, restores prior environment variables, runs `--increment` against
+`automated\sharepoint-documents-incremental` and writes a
+`sharepoint-run-<run>.json` report. The Graph client secret grants write
+access to the site: rotate it in the vault and re-provision on compromise.
+
 The database backups shown in Supabase **Database > Backups** do not include
 Storage object contents. Back up all three ArtMuse buckets: `artwork-images`,
 `artwork-imports` and `artwork-thumbnails`.
