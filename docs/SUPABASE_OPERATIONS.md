@@ -1115,7 +1115,13 @@ verified 2026-11-28 backup (16,596 files) into `automated` and renaming
 it; it is one evolving mirror with an append-only version history, not
 dated recovery points, and it has not been restore-tested. Growth is
 roughly the daily additions (currently a few MiB per day) plus archived
-versions; no retention policy is configured.
+versions; no retention policy is configured. The task
+`ArtMuse - Storage backup` was registered on 2 December 2026 with
+StartWhenAvailable, a four-hour execution limit and IgnoreNew; two manual
+starts passed the same day under the dedicated account (about 90 seconds
+each, all 16,596 file hashes verified). The first scheduled runs
+(22:00 database, 22:30 storage) must still be verified from their
+reports and Task Scheduler results.
 
 The database backups shown in Supabase **Database > Backups** do not include
 Storage object contents. Back up all three ArtMuse buckets: `artwork-images`,
