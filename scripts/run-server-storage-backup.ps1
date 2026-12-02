@@ -57,7 +57,7 @@ try {
     $report.storeDirectory = $store
     $report.files = @($manifest.files).Count
     $report.bytes = (@($manifest.files) | Measure-Object -Property bytes -Sum).Sum
-    $report.preservedVersions = @($manifest.history).Count
+    $report.preservedVersions = if ($null -eq $manifest.history) { 0 } else { @($manifest.history).Count }
     $report.inventoryCapturedAt = $manifest.inventoryCapturedAt
     $report.storageBackupPassed = $true
 } catch {
