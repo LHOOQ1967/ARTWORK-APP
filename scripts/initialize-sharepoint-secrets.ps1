@@ -74,12 +74,17 @@ if ($clientId -notmatch "^$guid$") { throw 'Client ID must be a GUID.' }
 if ($siteId -notmatch "^[a-z0-9.-]+,$guid,$guid$") {
     throw 'Site ID must be "<hostname>,<site-collection-guid>,<web-guid>".'
 }
-$secret = Read-Host 'SharePoint client secret' -AsSecureString
+$secret = Read-Host 'SharePoint client secret (press Enter alone to read it from the clipboard)' -AsSecureString
 $secretPointer = [IntPtr]::Zero
 $plainBytes = $null
 try {
     $secretPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
     $clientSecret = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($secretPointer)
+    if ([string]::IsNullOrWhiteSpace($clientSecret)) {
+        $clientSecret = (Get-Clipboard -Raw).Trim()
+        Set-Clipboard -Value ' '
+        Write-Host 'Client secret read from the clipboard; the clipboard was cleared.'
+    }
     if ([string]::IsNullOrWhiteSpace($clientSecret)) { throw 'The client secret is required.' }
     $json = [ordered]@{
         tenantId = $tenantId; clientId = $clientId
