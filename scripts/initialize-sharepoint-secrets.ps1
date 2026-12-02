@@ -64,28 +64,26 @@ if (Test-Path -LiteralPath $path) {
 }
 $guid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 Write-Host 'Enter the PRODUCTION Microsoft Graph application credentials from the professional vault.'
-Write-Host 'Input is masked. Nothing will connect to Microsoft or activate any task.'
-$tenant = Read-Host 'SharePoint tenant ID (GUID)' -AsSecureString
-$client = Read-Host 'SharePoint client ID (GUID)' -AsSecureString
+Write-Host 'Identifiers are entered in clear text; only the client secret is masked.'
+Write-Host 'Nothing will connect to Microsoft or activate any task.'
+$tenantId = (Read-Host 'SharePoint tenant ID (GUID)').Trim()
+$clientId = (Read-Host 'SharePoint client ID (GUID)').Trim()
+$siteId = (Read-Host 'SharePoint site ID (<hostname>,<guid>,<guid>)').Trim()
+if ($tenantId -notmatch "^$guid$") { throw 'Tenant ID must be a GUID.' }
+if ($clientId -notmatch "^$guid$") { throw 'Client ID must be a GUID.' }
+if ($siteId -notmatch "^[a-z0-9.-]+,$guid,$guid$") {
+    throw 'Site ID must be "<hostname>,<site-collection-guid>,<web-guid>".'
+}
 $secret = Read-Host 'SharePoint client secret' -AsSecureString
-$site = Read-Host 'SharePoint site ID (<hostname>,<guid>,<guid>)' -AsSecureString
-$pointers = @{}
+$secretPointer = [IntPtr]::Zero
 $plainBytes = $null
 try {
-    $values = @{}
-    foreach ($entry in @{ tenantId = $tenant; clientId = $client; clientSecret = $secret; siteId = $site }.GetEnumerator()) {
-        $pointers[$entry.Key] = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($entry.Value)
-        $values[$entry.Key] = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointers[$entry.Key])
-        if ([string]::IsNullOrWhiteSpace($values[$entry.Key])) { throw 'All four values are required.' }
-    }
-    if ($values.tenantId -notmatch "^$guid$") { throw 'Tenant ID must be a GUID.' }
-    if ($values.clientId -notmatch "^$guid$") { throw 'Client ID must be a GUID.' }
-    if ($values.siteId -notmatch "^[a-z0-9.-]+,$guid,$guid$") {
-        throw 'Site ID must be "<hostname>,<site-collection-guid>,<web-guid>".'
-    }
+    $secretPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+    $clientSecret = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($secretPointer)
+    if ([string]::IsNullOrWhiteSpace($clientSecret)) { throw 'The client secret is required.' }
     $json = [ordered]@{
-        tenantId = $values.tenantId; clientId = $values.clientId
-        clientSecret = $values.clientSecret; siteId = $values.siteId
+        tenantId = $tenantId; clientId = $clientId
+        clientSecret = $clientSecret; siteId = $siteId
     } | ConvertTo-Json -Compress
     $plainBytes = [System.Text.Encoding]::UTF8.GetBytes($json)
     $encrypted = [System.Security.Cryptography.ProtectedData]::Protect(
@@ -107,11 +105,9 @@ try {
     Write-Host 'SAVED: SharePoint secrets encrypted with SERVEUR LocalMachine DPAPI. Run -VerifyOnly next.'
     Write-Host 'Keep original credentials in the professional vault. This file alone cannot recover secrets on another server.'
 } finally {
-    foreach ($pointer in $pointers.Values) {
-        if ($pointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
-    }
+    if ($secretPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($secretPointer) }
     if ($null -ne $plainBytes) { [Array]::Clear($plainBytes, 0, $plainBytes.Length) }
-    $values = $null
+    $clientSecret = $null
     $json = $null
-    foreach ($secureString in @($tenant, $client, $secret, $site)) { $secureString.Dispose() }
+    $secret.Dispose()
 }
