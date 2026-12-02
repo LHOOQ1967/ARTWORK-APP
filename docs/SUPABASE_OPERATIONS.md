@@ -837,7 +837,8 @@ through Remote Desktop or a local session, not the user's workstation.
 The requested schedule is daily at 22:00 Swiss local time (including
 daylight-saving changes). Initial failure monitoring will use logs and
 Task Scheduler status; email alerts have not been configured or requested
-for this first deployment. No scheduled task has been installed yet.
+for this first deployment. The daily task was activated on 2 December 2026
+(see below).
 
 Before deployment, check the server's timezone, installed Node/PostgreSQL
 tools, local `Company` share path and free space. Task credentials must
@@ -978,6 +979,22 @@ complete manifest and matching report/manifest/file SHA-256
 `ab11faa4a8a138e86b33895f5cf4c214c850c3a7144b4f591136803978786da4`.
 Task Scheduler returned 0. This archive has not been restore-tested;
 Storage was not backed up by this task and no daily trigger is configured.
+
+On 2 December 2026 the task was revalidated and scheduled. A manual start
+of `ArtMuse - Database backup test` passed at 10:41 local time under
+`BLONDEAU\svc_artmuse_backup` (`databaseBackupPassed: true`, 28 seconds).
+The 9,031,267-byte archive's SHA-256
+`ab914d5ef7a71d62d64b7ab18334964ba5bf970dd87bca93588434231aa81e6d` was
+independently recomputed from the share and matched report and manifest.
+The daily trigger was then added to that same task: daily at 22:00 server
+local time (`W. Europe Standard Time`, DST handled by Windows), with
+StartWhenAvailable, a two-hour execution limit and IgnoreNew for multiple
+instances; the wrapper's exclusive lock already prevents overlap. The
+first scheduled run (2 December, 22:00) must be verified afterwards via
+its `database-run-<run>.json` report and Task Scheduler result 0.
+Each run adds roughly 9 MiB; no retention or pruning is configured, so
+monitor the `automated` directory's growth until a retention policy is
+approved. Database only: Storage is not covered by this task.
 
 Current archived payloads total approximately 1.74 GiB (database plus
 Storage). Thirty full copies would consume about 52.26 GiB, and ninety
