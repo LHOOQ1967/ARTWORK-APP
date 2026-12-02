@@ -1176,6 +1176,11 @@ memory, restores prior environment variables, runs `--increment` against
 `automated\sharepoint-documents-incremental` and writes a
 `sharepoint-run-<run>.json` report. The Graph client secret grants write
 access to the site: rotate it in the vault and re-provision on compromise.
+The task `ArtMuse - SharePoint backup` was registered on 2 December 2026
+with StartWhenAvailable, a four-hour execution limit and IgnoreNew; the
+initial mirror passed the same day under the dedicated account
+(1,982 documents, 10,234,000,438 bytes, 23 minutes, all hashes verified).
+The first scheduled run must still be verified from its report.
 
 The database backups shown in Supabase **Database > Backups** do not include
 Storage object contents. Back up all three ArtMuse buckets: `artwork-images`,
