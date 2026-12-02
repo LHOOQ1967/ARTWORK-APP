@@ -999,11 +999,21 @@ approved. Database only: Storage is not covered by this task.
 Current archived payloads total approximately 1.74 GiB (database plus
 Storage). Thirty full copies would consume about 52.26 GiB, and ninety
 about 156.78 GiB, excluding growth, metadata, logs, partial runs and other
-backups. These are capacity estimates, not an approved retention policy.
-Versioned incremental Storage backups should avoid recursive API scans
-and unnecessary re-downloads without overwriting prior recovery points.
-Incremental scheduling, retention and automatic deletion are not yet
-implemented. Preserve all existing independent backups and restore reports.
+backups. These were capacity estimates for full copies; the incremental
+approach below made them moot.
+
+Retention policy approved on 2 December 2026: the `automated` directory
+grows by roughly 17 MiB per day (database dump plus inventory snapshot,
+about 6 GiB per year against roughly 211 GiB free). No automatic pruning
+is configured; instead, a manual retention review is performed with each
+quarterly restore test. The same 2 December cleanup deleted the obsolete
+`Infomaniak_ArtMuse` (26 October site copy), `artmuse-backup-20261111`
+(superseded release), two failed 28 November database runs with zero-byte
+partial dumps, and the 29 October inventory JSON, reclaiming about
+2.4 GiB. The 27 October full Storage backup is retained as the only
+second independent Storage copy until the company share's off-site backup
+coverage is confirmed; delete it only after that confirmation.
+Preserve all other independent backups and restore reports.
 
 #### Independent Windows database archive
 
