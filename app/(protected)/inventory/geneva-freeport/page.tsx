@@ -260,7 +260,7 @@ export default function GenevaFreeportPage() {
                         }} />
                     ))}
                   </div>
-                  <button type="button" disabled={saving} className="mt-3 text-sm text-red-700 underline"
+                  <button type="button" disabled={saving} className="mt-3 text-sm text-red-700 underline action-delete"
                     onClick={() => {
                       if (window.confirm('Remove this customs document from the history?')) {
                         setSaved(false)
@@ -274,7 +274,7 @@ export default function GenevaFreeportPage() {
               {saveError && <p role="alert" className="text-red-700">{saveError}</p>}
               {saved && <p role="status" className="text-green-700">Inventory saved.</p>}
               <div className="flex gap-3">
-                <button disabled={saving} type="submit" className="rounded bg-black px-4 py-2 text-white">{saving ? 'Saving…' : 'Save inventory'}</button>
+                <button disabled={saving} type="submit" className="rounded bg-black px-4 py-2 text-white action-save">{saving ? 'Saving…' : 'Save inventory'}</button>
                 <button disabled={saving} type="button" className="rounded border px-4 py-2" onClick={() => {
                   if (dirty && !window.confirm('Discard unsaved inventory changes?')) return
                   setSelectedId(null)

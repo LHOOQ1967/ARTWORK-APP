@@ -20,6 +20,7 @@ type Props = {
 
   // ✅ Tailwind hooks
   className?: string
+  labelClassName?: string
   inputClassName?: string
   menuClassName?: string
 }
@@ -34,6 +35,7 @@ export default function SearchSelect({
   allLabel = 'All',
   maxSuggestions = 25,
   className = '',
+  labelClassName = '',
   inputClassName = '',
   menuClassName = '',
 }: Props) {
@@ -91,7 +93,7 @@ export default function SearchSelect({
       className={`min-w-[240px] flex-[1_1_240px] ${className}`}
     >
       {/* ✅ Label : même style que “From date proposed” */}
-      <div className="text-[14px] font-bold mb-1.5 tracking-[0.02em]">
+      <div className={`text-[14px] font-bold mb-1.5 tracking-[0.02em] ${labelClassName}`}>
         {label}
       </div>
 

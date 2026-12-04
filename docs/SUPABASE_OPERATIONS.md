@@ -24,6 +24,40 @@ controle en defense supplementaire; RLS reste obligatoire.
 
 ## Schema applicatif
 
+### Shipment grouping
+
+`20261204171000_add_transport_packing_details.sql` and
+`20261204172000_group_artwork_transports.sql` were applied to the linked
+production project on 2026-12-04 with operator approval, without Vault changes.
+The second migration keeps one transport per artwork, groups only undelivered
+shipments with the same known destination, and synchronizes delivery dates.
+The rollback-only `tests\db\transport-groups.sql` passed before and after
+application; migration history, columns, triggers and function grants were
+verified, and a dry run showed no pending migrations. The application was
+deployed to Infomaniak on 2026-12-04.
+
+### Commission schedules
+
+`20261202194500_add_recipient_commissions.sql` adds schedules, artwork
+overrides, invoices, and corrections keyed by the proposed-to contact. It was
+applied to the linked production project on 2026-12-04 with operator approval.
+The migration history was verified; all five tables have RLS enabled and
+forced, with four policies each, and both SQL helper functions were verified.
+The application was deployed to Infomaniak on 2026-12-04.
+
+Schedules use either an annual purchase total or progressive tiers per
+purchase. New commissions require a schedule or recipient-specific artwork
+override; buyer-level rates are not used as a fallback. Existing artwork-level
+invoices remain untouched and are read using the legacy calculation.
+
+### Legacy client commission rates
+
+`20261202190000_create_client_commission_rates.sql` was applied to the linked
+production project on 2026-12-02 with operator approval. The migration history,
+table, enabled and forced RLS, and four policies were verified; a subsequent
+dry run reported no pending migrations. These buyer-keyed rates are retained
+for historical invoice calculations only and are not used for new commissions.
+
 ### Market auction PDFs
 
 `20261112183000_add_market_auction_files.sql` was applied atomically and
@@ -1601,20 +1635,28 @@ rule also omits `size` for the same reason; no page in the app forces a print
 orientation anymore (the valuation history Excel export still uses landscape
 page setup, which is an Excel setting, not CSS).
 
-Commission calculations use the combined qualifying annual purchases for Florac
-and Leopold Meyer, converted to USD at each acquisition date. Purchases with an
-exceptional rate (including 0%) remain excluded from the USD 5,000,000 threshold
-and retain that rate. Missing FX conversions do not count toward the threshold.
+The legacy USD 5,000,000 threshold calculation applies only to historical
+artwork-level invoices for Florac and Leopold Meyer. New commissions are
+calculated using the schedule for each proposed-to contact, with dated exchange
+rates; missing conversions leave the commission uncalculated.
 
-Once the threshold is reached (including exactly USD 5,000,000), all purchases
-without an invoice date use 7%, including earlier purchases in that year.
-Earlier purchases invoiced on or after the threshold-crossing date also use 7%,
-so saving a new invoice after crossing preserves its reduced calculation.
-Invoices dated before crossing retain the historical chronological calculation
-and remain eligible for the existing separate 1% correction. Uninvoiced purchases
-are reduced directly, not included in correction invoices. Each year resets the
-threshold. UI calculations, totals, exports and API calculated commissions share
-the same standard-rate helper.
+For legacy calculations, once the threshold is reached (including exactly USD
+5,000,000), purchases without an invoice date use 7%, including earlier
+purchases in that year. Earlier purchases invoiced on or after the
+threshold-crossing date also use 7%. Invoices dated before crossing retain the
+historical chronological calculation and remain eligible for the existing
+separate 1% correction. Uninvoiced purchases are reduced directly, not included
+in correction invoices. Each year resets the threshold. New schedule-based
+commissions do not use this legacy threshold.
+
+The commissions summary includes invoiced exceptional artwork or client rates
+in a separate special-rate total, including them in the grand total. For
+Septieme as proposed-to contact in 2026, 7% invoices are instead included in
+the second threshold. Invoices with a rate that cannot be determined are shown
+separately and still included in the grand total. Recipient invoices store the
+commission amount and currency but not the original rate classification, so
+classification uses the current override and the amount divided by the current
+commission base when their currencies match.
 
 ## Courriels d'acquisition
 

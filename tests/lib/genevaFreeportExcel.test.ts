@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import ExcelJS from 'exceljs'
 import * as XLSX from 'xlsx-js-style'
 import { buildFreeportWorkbook } from '@/lib/genevaFreeportExcel'
 import { parseFreeportInput, type FreeportRow } from '@/lib/genevaFreeport'
@@ -21,6 +22,19 @@ function row(id: string, value: number): FreeportRow {
 }
 
 describe('Freeport Excel export', () => {
+  it('writes the requested print margins on both sheets', async () => {
+    const workbook = buildFreeportWorkbook([row('work', 100)])
+    const restored = new ExcelJS.Workbook()
+    await restored.xlsx.load(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }))
+    for (const sheet of restored.worksheets) {
+      expect(sheet.pageSetup.margins).toEqual({
+        top: 2 / 2.54, bottom: 1 / 2.54, left: 1.5 / 2.54, right: 1 / 2.54,
+        header: 0.5 / 2.54, footer: 0.5 / 2.54,
+      })
+    }
+    expect(restored.worksheets).toHaveLength(2)
+  })
+
   it('preserves input order, duplicate inventory numbers and native numeric totals', () => {
     const book = buildFreeportWorkbook([row('b', 120000), row('a', 0)])
     expect(book.SheetNames).toEqual(['Inventory', 'Customs history'])

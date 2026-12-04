@@ -102,7 +102,7 @@ function UpdatesContent({ canEdit }: { canEdit: boolean }) {
             minHeight={300} disabled={saving} onChange={setDraft} />
           {saveError && <p role="alert">{saveError}</p>}
           <div className={styles.actions}>
-            <button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save updates'}</button>
+            <button className="action-save" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save updates'}</button>
             <button type="button" disabled={saving} onClick={() => {
               setEditing(false)
               setSaveError('')

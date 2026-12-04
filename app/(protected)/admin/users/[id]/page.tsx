@@ -231,7 +231,7 @@ export default function UserDetailPage() {
           }}
         >
           <button
-            className="edit-button"
+            className="edit-button action-save"
             onClick={saveUser}
           >
             Save

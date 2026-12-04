@@ -217,10 +217,10 @@ export default function NewContactPage() {
                 ))}
                 <button
                   type="button"
-                  className="edit-button"
+                  className="edit-button action-delete"
                   onClick={() => setAddresses(current => current.filter((_, i) => i !== index))}
                 >
-                  Supprimer
+                  Delete
                 </button>
               </div>
             ))}
@@ -271,7 +271,7 @@ export default function NewContactPage() {
             Cancel
           </button>
 
-          <button onClick={handleSubmit} disabled={loading} className="entity-form-primary-button">
+          <button onClick={handleSubmit} disabled={loading} className="entity-form-primary-button action-save">
             {loading ? 'Saving…' : 'Save'}
           </button>
         </div>

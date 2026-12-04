@@ -147,8 +147,8 @@ export default function EditBookTypePage() {
     <main style={{ padding: '96px 20px 56px', minHeight: '100vh', background: '#f3f5f1' }}>
       <div style={floatingActionBarStyle}>
         <Link className="edit-button" href="/referentials?section=types">Back</Link>
-        <button className="edit-button" type="button" onClick={() => void saveBookType()} disabled={saving || !canWrite}>{saving ? 'Saving…' : 'Save'}</button>
-        <button className="edit-button edit-button-danger" type="button" onClick={() => void removeBookType()} disabled={saving || !canWrite}>Delete</button>
+        <button className="edit-button action-save" type="button" onClick={() => void saveBookType()} disabled={saving || !canWrite}>{saving ? 'Saving…' : 'Save'}</button>
+        <button className="edit-button edit-button-danger action-delete" type="button" onClick={() => void removeBookType()} disabled={saving || !canWrite}>Delete</button>
       </div>
 
       <section style={{ maxWidth: 900, margin: '0 auto', padding: 30, background: '#fff', border: '1px solid #d7dfda', borderRadius: 12, color: 'black', boxShadow: '0 10px 28px rgba(31,56,46,0.06)' }}>

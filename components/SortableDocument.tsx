@@ -247,7 +247,7 @@ function handleOpen() {
             onChange={setAccess}
           />
           {accessChanged && (
-            <button type="button" className="edit-button" disabled={saving} onClick={saveAccess}>
+            <button type="button" className="edit-button action-save" disabled={saving} onClick={saveAccess}>
               Save visibility
             </button>
           )}
@@ -271,7 +271,7 @@ function handleOpen() {
             )}
             <button
               type="button"
-              className="edit-button edit-button-danger"
+              className="edit-button edit-button-danger action-delete action-icon-only"
               aria-label={`Delete ${document.label || 'document'}`}
               title="Delete document"
               disabled={saving}
@@ -279,9 +279,7 @@ function handleOpen() {
                 event.stopPropagation()
                 onDelete(document.id)
               }}
-            >
-              ×
-            </button>
+            ></button>
           </div>
           </div>
           {access.visibility !== 'all_clients' && (

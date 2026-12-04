@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx-js-style'
+import { excelPageMargins } from '@/lib/excelPageMargins'
 import { documentFields, goodsDesignation, inventoryFields, type FreeportRow } from '@/lib/genevaFreeport'
 
 function excelDate(value: string | number | null) {
@@ -52,6 +53,7 @@ export function buildFreeportWorkbook(rows: FreeportRow[]) {
     ])),
   ])
   for (const sheet of [inventory, history]) {
+    sheet['!margins'] = { ...excelPageMargins }
     const range = XLSX.utils.decode_range(sheet['!ref']!)
     sheet['!autofilter'] = { ref: XLSX.utils.encode_range({
       s: range.s, e: { r: sheet === inventory ? Math.max(0, range.e.r - 1) : range.e.r, c: range.e.c },

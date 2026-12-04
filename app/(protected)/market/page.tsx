@@ -830,15 +830,13 @@ function AuctionSessionsEditor({
             disabled={disabled}
             style={styles.input}
           />
-          <button
+          <button className="action-delete action-icon-only"
             type="button"
             onClick={() => onChange(sessions.filter((_, i) => i !== index))}
             disabled={disabled}
             style={getButtonStyle('secondary', Boolean(disabled))}
             aria-label={`Remove additional sale time ${index + 1}`}
-          >
-            🗑
-          </button>
+          ></button>
         </div>
       ))}
       {sessions.some((session) => session.id && session.date && session.date !== originalSaleDate) ? (
@@ -2336,13 +2334,12 @@ const fairCalendarSections = useMemo(() => displaySections
       >
         Edit
       </button>
-      <button
+      <button className="action-delete" aria-label="Delete section"
         type="button"
         onClick={() => handleDeleteSection(section.id)}
         disabled={saving}
         style={getButtonStyle('danger', saving)}
       >
-        <span>🗑</span>
         <span>Section</span>
       </button>
     </>
@@ -2463,7 +2460,7 @@ const fairCalendarSections = useMemo(() => displaySections
                   >
                     Cancel
                   </button>
-                  <button
+                  <button className="action-save"
                     type="submit"
                     disabled={saving}
                     style={getButtonStyle('primary', saving)}
@@ -2606,14 +2603,12 @@ const fairCalendarSections = useMemo(() => displaySections
                                     ✏️
                                   </button>
 
-                                  <button
+                                  <button className="action-delete action-icon-only" aria-label="Delete item"
                                     type="button"
                                     onClick={() => handleDeleteItem(item.id)}
                                     disabled={saving}
                                     style={getButtonStyle('danger', saving)}
-                                  >
-                                    🗑
-                                  </button>
+                                  ></button>
                                 </>
                               ) : null}
                             </div>
@@ -2636,16 +2631,14 @@ const fairCalendarSections = useMemo(() => displaySections
                                             {label}
                                           </a>
                                           {canEdit ? (
-                                            <button
+                                            <button className="action-delete action-icon-only"
                                               type="button"
                                               disabled={saving}
                                               onClick={() => void deleteAuctionFile(file)}
                                               style={getButtonStyle('danger', saving)}
                                               title={`Delete ${label}`}
                                               aria-label={`Delete ${label} for ${item.label}`}
-                                            >
-                                              🗑
-                                            </button>
+                                            ></button>
                                           ) : null}
                                         </>
                                       ) : (
@@ -2991,13 +2984,13 @@ const fairCalendarSections = useMemo(() => displaySections
                                 >
                                   Annuler
                                 </button>
-                                <button
+                                <button className="action-save"
                                   type="button"
                                   onClick={() => handleSaveInlineEdit(item)}
                                   disabled={saving}
                                   style={getButtonStyle('primary', saving)}
                                 >
-                                  Enregistrer
+                                  Save
                                 </button>
                               </div>
                             </div>

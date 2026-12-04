@@ -3,7 +3,48 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-01
+## Latest deployment: 2026-12-04
+
+- Deployed source: the uncommitted `main` worktree based on `3b0cff6`, including
+  commission schedules, valuation and Excel improvements, shipment grouping,
+  and Save/Delete styling. The exact deployed source ZIP is retained because
+  subsequent documentation changes are not part of that archive.
+- Active Manager path: `/artmuse-staging-20261204-dHg5JC`.
+- Active SSH path: `/srv/customer/artmuse-staging-20261204-dHg5JC`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261201-c9irMs`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261204-nWg3Kp/active-release.tar`.
+  Archive readability and all five required entries were checked. The private
+  local copy and the company share copy both matched server SHA256
+  `e702246741ad95302687acfe336519ea26679d79f0333afa20c28dadbf76102e`.
+- Source archive: `artmuse-source-20261204.zip`, 536 files, with local, uploaded
+  and company share SHA256
+  `aafb47e4b9b0ad257b56aceb21cbb97bc5aa42bed82efd91aee4543113f2ec22`.
+- Isolated Builder installation and compilation reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `BUILD_ID_PRESENT` (BUILD_ID `wZihpPOsqeBMSbYjA2S32`).
+  Automatic reinstallation was **No** and wrappers ended with `exit 1`.
+  Installation reported dependency deprecation warnings; the build log contained
+  no warnings or errors. Logs are at
+  `/srv/customer/artmuse-staging-20261204-dHg5JC-install.log` and
+  `/srv/customer/artmuse-staging-20261204-dHg5JC-build.log`.
+- Per standing instruction, no candidate smoke test on port 3001 was run.
+  The operator confirmed review and saving of the Updates page and non-admin
+  read-only access; the saved timestamp was not independently verified.
+- Node 20, `node server.js` and port 3000 were retained; the build command was
+  restored to `true`. After switching the path and restarting once, Manager
+  reported `Server ready on port 3000`; HTTPS `/login` and the candidate build
+  manifest returned HTTP 200. The operator confirmed production sign-in, lists,
+  filters, factsheet, images, navigation, Shipments, Commissions and Valuations.
+- Release checks: 118 test files / 1173 tests passed, TypeScript passed and
+  ESLint reported 0 errors. Commission and shipment migrations were applied
+  separately before deployment; restoring the previous release does not revert
+  database changes.
+
+This directory is active production. Never reinstall dependencies or rebuild
+there. Preserve the previous release and backup for rollback.
+
+## Previous deployment: 2026-12-01
 
 - Deployed source: `main`, commit `6e78362` (clean worktree; `git archive HEAD`
   reproduces the release source), pushed to GitHub before packaging. Insurance

@@ -485,7 +485,7 @@ export default function NewLibraryBookPage() {
 
       <div className="no-print" style={floatingActionBarStyle}>
         <button type="button" className="edit-button" onClick={() => router.back()}>Cancel</button>
-        <button type="submit" form="library-book-create-form" className="edit-button" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+        <button type="submit" form="library-book-create-form" className="edit-button action-save" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
       </div>
 
       <section className="rounded border bg-white p-5">
@@ -527,7 +527,7 @@ export default function NewLibraryBookPage() {
                       <span>{link.label}</span>
                       <div className="flex gap-2">
                         <button type="button" className="rounded border px-2 py-1" onClick={() => setDefaultArtist(link.artist_id)}>{link.is_default ? 'Default' : 'Set default'}</button>
-                        <button type="button" className="rounded border px-2 py-1" onClick={() => removeArtist(link.artist_id)}>Remove</button>
+                        <button type="button" className="rounded border px-2 py-1 action-delete" onClick={() => removeArtist(link.artist_id)}>Remove</button>
                       </div>
                     </div>
                   ))}
@@ -566,7 +566,7 @@ export default function NewLibraryBookPage() {
                       <span>{link.label}</span>
                       <div className="flex gap-2">
                         <button type="button" className="rounded border px-2 py-1" onClick={() => setDefaultAuthor(link.author_id)}>{link.is_default ? 'Default' : 'Set default'}</button>
-                        <button type="button" className="rounded border px-2 py-1" onClick={() => removeAuthor(link.author_id)}>Remove</button>
+                        <button type="button" className="rounded border px-2 py-1 action-delete" onClick={() => removeAuthor(link.author_id)}>Remove</button>
                       </div>
                     </div>
                   ))}

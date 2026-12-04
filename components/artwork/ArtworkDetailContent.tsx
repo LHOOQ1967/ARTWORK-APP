@@ -1463,7 +1463,7 @@ const artworkDocuments = useMemo(
 
           {isEditing && (
             <button
-              className="edit-button"
+              className="edit-button action-delete"
               type="button"
               disabled={saving || deleting || uploadingDoc || categorizing}
               onClick={deleteArtwork}
@@ -1490,7 +1490,7 @@ const artworkDocuments = useMemo(
 
           {isEditing && (
             <button
-              className="edit-button"
+              className="edit-button action-save"
               type="button"
               disabled={saving || deleting || uploadingDoc || categorizing || calculatingPremium}
               onClick={saveArtwork}

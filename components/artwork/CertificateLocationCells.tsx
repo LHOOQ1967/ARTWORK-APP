@@ -188,7 +188,7 @@ export default function CertificateLocationCells({ row, canEdit, onSaved, contac
           if (addressesError) setRetry(value => value + 1)
         }}>Retry</button>}
         {dirty && <div className="mt-2 flex gap-3">
-          <button type="button" className="underline"
+          <button type="button" className="underline action-save"
             disabled={saving || contactsLoading || addressesLoading || Boolean(contactsError || addressesError)}
             onClick={() => void save()}>{saving ? 'Saving...' : 'Save'}</button>
           <button type="button" className="underline" disabled={saving} onClick={cancel}>Cancel</button>

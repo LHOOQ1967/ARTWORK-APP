@@ -578,7 +578,7 @@ export default function InsurancePage() {
             </div>
             {canEdit && <button
               type="button"
-              className="rounded border bg-white px-4 py-2 font-medium"
+              className="rounded border bg-white px-4 py-2 font-medium action-save"
               onClick={() => void savePolicy()}
               disabled={policyLoading || policySaving || invalidRate}
             >

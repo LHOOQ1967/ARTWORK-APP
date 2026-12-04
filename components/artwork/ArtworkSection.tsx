@@ -1435,7 +1435,7 @@ async function handleAddProposal() {
 
 
                   {isEditing && (
-                    <button
+                    <button className="action-delete action-icon-only" aria-label="Delete proposal"
                       type="button"
                       onClick={() => removeProposal?.(p.id)}
                       style={{
@@ -1444,9 +1444,7 @@ async function handleAddProposal() {
                         cursor: 'pointer',
                         color: '#e21111',
                       }}
-                    >
-                      [delete]
-                    </button>
+                    ></button>
                   )}
                 </div>
               ))

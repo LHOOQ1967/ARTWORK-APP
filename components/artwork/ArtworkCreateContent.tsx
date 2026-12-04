@@ -1561,7 +1561,7 @@ try {
 
 
             <button
-              className="artwork-create-primary-button"
+              className={createdArtworkId && !saving ? 'artwork-create-primary-button' : 'artwork-create-primary-button action-save'}
               type="button"
               onClick={saveArtwork}
               disabled={saving || calculatingPremium}

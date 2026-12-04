@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { privateImageUrl } from '@/lib/privateImageUrl'
 import ValuationFilters, { useValuationArtworks } from '@/components/artwork/ValuationFilters'
-import type { InventoryBuyer } from '@/lib/inventoryBuyers'
+import { getInventoryBuyerOptions, type InventoryBuyer } from '@/lib/inventoryBuyers'
 import { inventoryLocationLabel, type InventoryLocation } from '@/lib/inventoryLocation'
 import { defaultValuationExpertId, suggestedSecondValuationExpertId } from '@/lib/valuationExperts'
 import { formatDisplayDate } from '@/lib/displayDate'
@@ -57,8 +57,13 @@ type Valuation = {
   expert: Contact | null
 }
 
+type InsuranceValue = {
+  artwork_id: string
+  insurance_date: string
+}
+
 type Sort =
-  | { key: 'artist' | 'acquisitionDate' | 'acquisitionCost'; direction: 'asc' | 'desc' }
+  | { key: 'artist' | 'title' | 'acquisitionDate' | 'acquisitionCost'; direction: 'asc' | 'desc' }
   | { key: 'valuation'; date: string; expertId: string; direction: 'asc' | 'desc' }
 
 function SortHeader({ label, sortLabel, active, direction, onClick, rowSpan, dateGroupStart }: {
@@ -139,6 +144,12 @@ function formatAmount(amount: number, currency: string) {
   }).format(amount)}`
 }
 
+function formatValuationAmount(amount: number, currency: string) {
+  return `${currency} ${new Intl.NumberFormat('fr-CH', {
+    maximumFractionDigits: 0,
+  }).format(amount)}`
+}
+
 function getTotalAcquisitionCost(artwork: Artwork) {
   if (artwork.cost_amount === null) return null
   const foreignSubtotal =
@@ -162,6 +173,7 @@ export default function ValuationsHistoryPage() {
   const { clientArtworks, filteredArtworks: artworks, effectiveBuyerId } = useValuationArtworks(allArtworks, buyerId)
   const [contacts, setContacts] = useState<Contact[]>([])
   const [valuations, setValuations] = useState<Valuation[]>([])
+  const [insuranceValues, setInsuranceValues] = useState<InsuranceValue[]>([])
   const [firstExpertId, setFirstExpertId] = useState<string | null>(null)
   const [secondExpertId, setSecondExpertId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -169,6 +181,7 @@ export default function ValuationsHistoryPage() {
   const [showAcquisitionDate, setShowAcquisitionDate] = useState(true)
   const [showLocation, setShowLocation] = useState(true)
   const [showInsurance, setShowInsurance] = useState(false)
+  const [showFairMarketValue, setShowFairMarketValue] = useState(true)
   const [historyMode, setHistoryMode] = useState<'all' | 'latest'>('all')
   const [sort, setSort] = useState<Sort>({ key: 'artist', direction: 'asc' })
   const [loading, setLoading] = useState(true)
@@ -176,6 +189,9 @@ export default function ValuationsHistoryPage() {
   const [error, setError] = useState('')
   const [exportError, setExportError] = useState('')
   const [exportReady, setExportReady] = useState(false)
+  const [subtitleOverride, setSubtitleOverride] = useState<string | null>(null)
+  const [reportTextOverride, setReportTextOverride] = useState<string | null>(null)
+  const [reportAmountAtEdit, setReportAmountAtEdit] = useState<string | null>(null)
 
   useEffect(() => {
     async function loadData() {
@@ -184,6 +200,7 @@ export default function ValuationsHistoryPage() {
         artworks?: Artwork[]
         contacts?: Contact[]
         valuations?: Valuation[]
+        insuranceValues?: InsuranceValue[]
         error?: string
       }
 
@@ -193,6 +210,7 @@ export default function ValuationsHistoryPage() {
         setArtworks(payload.artworks ?? [])
         setContacts(payload.contacts ?? [])
         setValuations(payload.valuations ?? [])
+        setInsuranceValues(payload.insuranceValues ?? [])
       }
       setLoading(false)
     }
@@ -265,20 +283,22 @@ export default function ValuationsHistoryPage() {
   const activeSort = useMemo<Sort>(() => {
     if ((sort.key === 'acquisitionCost' && !showAcquisitionCost) ||
       (sort.key === 'acquisitionDate' && !showAcquisitionDate) ||
-      (sort.key === 'valuation' && (
+      (sort.key === 'valuation' && (!showFairMarketValue ||
         (sort.expertId !== displayedFirstExpertId && sort.expertId !== displayedSecondExpertId) ||
         !dateTotals.some(([date]) => date === sort.date)
       ))) {
       return { key: 'artist', direction: 'asc' }
     }
     return sort
-  }, [sort, showAcquisitionCost, showAcquisitionDate, displayedFirstExpertId, displayedSecondExpertId, dateTotals])
+  }, [sort, showAcquisitionCost, showAcquisitionDate, showFairMarketValue, displayedFirstExpertId, displayedSecondExpertId, dateTotals])
 
   const rows = useMemo(() => {
     function value(artwork: Artwork) {
       switch (activeSort.key) {
         case 'artist':
           return [artwork.artist?.last_name, artwork.artist?.first_name].filter(Boolean).join(' ') || null
+        case 'title':
+          return artwork.title?.trim() || null
         case 'acquisitionDate':
           return artwork.date_acquisition || null
         case 'acquisitionCost':
@@ -333,7 +353,7 @@ export default function ValuationsHistoryPage() {
     return [...totals.entries()].sort(([first], [second]) => first.localeCompare(second))
   }, [rows])
 
-  function changeSort(next: Omit<Extract<Sort, { key: 'valuation' }>, 'direction'> | { key: 'artist' | 'acquisitionDate' | 'acquisitionCost' }) {
+  function changeSort(next: Omit<Extract<Sort, { key: 'valuation' }>, 'direction'> | { key: 'artist' | 'title' | 'acquisitionDate' | 'acquisitionCost' }) {
     const same = activeSort.key === next.key &&
       (activeSort.key !== 'valuation' || (next.key === 'valuation' && activeSort.date === next.date && activeSort.expertId === next.expertId))
     setSort({ ...next, direction: same && activeSort.direction === 'asc' ? 'desc' : 'asc' })
@@ -343,9 +363,50 @@ export default function ValuationsHistoryPage() {
     return displayedValuations.get(artworkId)?.get(expertId)?.find(value => value.valuation_date === date) ?? null
   }
 
-  const columns = dateTotals.flatMap(([date]) => selectedExpertIds.map(expertId => ({
+  const visibleDateTotals = showFairMarketValue ? dateTotals : []
+  const columns = visibleDateTotals.flatMap(([date]) => selectedExpertIds.map(expertId => ({
     date, expertId, label: contactLabel(contacts.find(contact => contact.id === expertId) ?? null),
   })))
+
+  const buyerTitle = getInventoryBuyerOptions(clientArtworks)
+    .find(buyer => buyer.id === effectiveBuyerId)?.label ?? 'All buyers'
+  const reportDates = [
+    ...(showFairMarketValue ? dateTotals.map(([date]) => date) : []),
+    ...(showInsurance ? insuranceValues
+      .filter(value => displayedArtworkIds.has(value.artwork_id))
+      .map(value => value.insurance_date) : []),
+  ].sort((first, second) => second.localeCompare(first))
+  const latestDate = reportDates[0]
+  const reportDate = latestDate
+    ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' })
+      .format(new Date(`${latestDate}T00:00:00Z`))
+    : '[date]'
+  const reportType = showFairMarketValue && showInsurance
+    ? 'Fair market value and insurance value'
+    : showInsurance ? 'Insurance value' : showFairMarketValue ? 'Fair market value' : 'Valuation history'
+  const subtitle = subtitleOverride ?? `${reportType} on ${reportDate}`
+
+  const populatedColumns = columns.filter(({ date, expertId }) =>
+    rows.some(artwork => valuationFor(artwork.id, expertId, date)))
+  let reportAmount: string | null = null
+  if (rows.length && showFairMarketValue && !showInsurance && populatedColumns.length === 1) {
+    const { date, expertId } = populatedColumns[0]
+    const values = rows.map(artwork => valuationFor(artwork.id, expertId, date))
+    if (values.every((value): value is Valuation => value != null)) {
+      const currencies = new Set(values.map(value => value.currency.toUpperCase()))
+      if (currencies.size === 1) {
+        reportAmount = formatValuationAmount(values.reduce((sum, value) => sum + value.amount, 0), values[0].currency)
+      }
+    }
+  } else if (rows.length && showInsurance && !showFairMarketValue &&
+    rows.every(artwork => artwork.insurance_value != null && artwork.insurance_currency)) {
+    if (insuranceTotals.length === 1) reportAmount = formatValuationAmount(insuranceTotals[0][1], insuranceTotals[0][0])
+  }
+  const valuationDescription = showFairMarketValue && showInsurance
+    ? "valeur de marché et valeur d'assurance"
+    : showInsurance ? "valeur d'assurance" : showFairMarketValue ? 'valeur de marché' : 'valeur'
+  const defaultReportText = `Estimation pour ${valuationDescription} établie le [date] à [lieu] pour un montant total de ${reportAmount ?? '[montant total]'}. Cette estimation représente une valeur de remplacement et non une valeur de vente.\n\nCet inventaire ne peut - en aucun cas - constituer une garantie descriptive d'authenticité ou d'attribution.\nL'estimation s'y rattachant est donnée à titre purement indicatif et - en aucun cas - ne peut constituer ou servir de garantie pour une quelconque transaction commerciale, de caution, de réalisation, d'échange ou de partage.\n\n[signature]\n\n[lieu], le [date]`
+  const reportText = reportTextOverride ?? defaultReportText
 
   async function exportExcel() {
     setExportError('')
@@ -354,6 +415,9 @@ export default function ValuationsHistoryPage() {
     try {
       const { buildValuationHistoryWorkbook } = await import('@/lib/valuationHistoryExcel')
       const workbook = await buildValuationHistoryWorkbook({
+        title: buyerTitle,
+        subtitle,
+        reportText,
         columns: columns.map(({ date, label }) => ({ date, expert: label })),
         showAcquisitionDate,
         showAcquisitionCost,
@@ -428,7 +492,8 @@ export default function ValuationsHistoryPage() {
             )}
             <SortHeader label="Artist" rowSpan={headerRows} active={activeSort.key === 'artist'}
               direction={activeSort.direction} onClick={() => changeSort({ key: 'artist' })} />
-            <th className="p-3" rowSpan={headerRows}>Title, year, medium, dimensions</th>
+            <SortHeader label="Title, year, medium, dimensions" sortLabel="Title" rowSpan={headerRows}
+              active={activeSort.key === 'title'} direction={activeSort.direction} onClick={() => changeSort({ key: 'title' })} />
             {showLocation && <th className="p-3" rowSpan={headerRows}>Location</th>}
             {showAcquisitionCost && (
               <SortHeader label="Acquisition cost" rowSpan={headerRows} active={activeSort.key === 'acquisitionCost'}
@@ -446,7 +511,7 @@ export default function ValuationsHistoryPage() {
               {dates.flatMap(([date]) => selectedExpertIds.map((expertId, index) => {
                 const label = contactLabel(contacts.find(contact => contact.id === expertId) ?? null)
                 return (
-                  <SortHeader key={`${date}:${expertId}`} label={label} sortLabel={`${label}, ${formatDisplayDate(date)}`} dateGroupStart={index === 0}
+                  <SortHeader key={`${date}:${expertId}`} label={`Fair market value - ${label}`} sortLabel={`${label}, ${formatDisplayDate(date)}`} dateGroupStart={index === 0}
                     active={activeSort.key === 'valuation' && activeSort.date === date && activeSort.expertId === expertId}
                     direction={activeSort.direction} onClick={() => changeSort({ key: 'valuation', date, expertId })} />
                 )
@@ -496,14 +561,14 @@ export default function ValuationsHistoryPage() {
                   const valuation = valuationFor(artwork.id, expertId, date)
                   return (
                     <td key={`${date}:${expertId}`} className={`valuation-amount p-3 text-right tabular-nums${index === 0 ? ' valuation-date-start' : ''}`}>
-                      {valuation ? formatAmount(valuation.amount, valuation.currency) : '—'}
+                      {!valuation || valuation.amount === 0 ? 'For reference' : formatValuationAmount(valuation.amount, valuation.currency)}
                     </td>
                   )
                 }))}
                 {showInsurance && (
                   <td className="valuation-amount valuation-date-start p-3 text-right tabular-nums">
                     {artwork.insurance_value != null && artwork.insurance_currency
-                      ? formatAmount(artwork.insurance_value, artwork.insurance_currency)
+                      ? (artwork.insurance_value === 0 ? 'For reference' : formatValuationAmount(artwork.insurance_value, artwork.insurance_currency))
                       : '—'}
                   </td>
                 )}
@@ -525,13 +590,13 @@ export default function ValuationsHistoryPage() {
                   .sort(([first], [second]) => first.localeCompare(second))
                 return (
                   <td key={`${date}:${expertId}`} className={`valuation-amount p-3 text-right tabular-nums font-normal${index === 0 ? ' valuation-date-start' : ''}`}>
-                    {amounts.length ? amounts.map(([currency, amount]) => formatAmount(amount, currency)).join(' / ') : '—'}
+                    {amounts.length ? amounts.map(([currency, amount]) => formatValuationAmount(amount, currency)).join(' / ') : '—'}
                   </td>
                 )
               }))}
               {showInsurance && (
                 <td className="valuation-amount valuation-date-start p-3 text-right tabular-nums font-normal">
-                  {insuranceTotals.length ? insuranceTotals.map(([currency, amount]) => formatAmount(amount, currency)).join(' / ') : '—'}
+                  {insuranceTotals.length ? insuranceTotals.map(([currency, amount]) => formatValuationAmount(amount, currency)).join(' / ') : '—'}
                 </td>
               )}
             </tr>
@@ -542,9 +607,9 @@ export default function ValuationsHistoryPage() {
   }
 
   const datesPerPrintPage = Math.max(1, Math.floor((3 - Number(showAcquisitionCost) - Number(showInsurance)) / Math.max(1, selectedExpertIds.length)))
-  const printDates = dateTotals.length
-    ? Array.from({ length: Math.ceil(dateTotals.length / datesPerPrintPage) }, (_, index) =>
-      dateTotals.slice(index * datesPerPrintPage, (index + 1) * datesPerPrintPage))
+  const printDates = visibleDateTotals.length
+    ? Array.from({ length: Math.ceil(visibleDateTotals.length / datesPerPrintPage) }, (_, index) =>
+      visibleDateTotals.slice(index * datesPerPrintPage, (index + 1) * datesPerPrintPage))
     : [[]]
 
   return (
@@ -624,6 +689,10 @@ export default function ValuationsHistoryPage() {
           Show location
         </label>
         <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={showFairMarketValue} onChange={(event) => setShowFairMarketValue(event.target.checked)} />
+          Show Fair Market Value
+        </label>
+        <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={showInsurance} onChange={(event) => setShowInsurance(event.target.checked)} />
           Show insurance value
         </label>
@@ -639,6 +708,25 @@ export default function ValuationsHistoryPage() {
       <p className="no-print text-sm text-gray-600">
         Click a column heading to sort. Valuation amounts are grouped by currency.
       </p>
+
+      <div className="no-print grid gap-3">
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Report subtitle
+          <input className="rounded border px-3 py-2" value={subtitle} onChange={event => setSubtitleOverride(event.target.value)} />
+        </label>
+        <button type="button" className="w-fit text-sm underline" onClick={() => setSubtitleOverride(null)}>Reset subtitle</button>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Report text
+          <textarea className="min-h-40 rounded border px-3 py-2" value={reportText} onChange={event => {
+            setReportTextOverride(event.target.value)
+            setReportAmountAtEdit(reportAmount)
+          }} />
+        </label>
+        {reportTextOverride !== null && reportAmountAtEdit !== reportAmount && (
+          <p role="status" className="text-sm text-amber-800">The calculated total has changed. Review the report text before exporting or printing.</p>
+        )}
+        <button type="button" className="w-fit text-sm underline" onClick={() => setReportTextOverride(null)}>Reset report text</button>
+      </div>
 
       <div className="no-print flex gap-3">
         <button type="button" className="edit-button" onClick={() => window.print()}>
@@ -657,10 +745,17 @@ export default function ValuationsHistoryPage() {
         <p className="text-sm text-gray-500">Chargement…</p>
       ) : (
         <>
-          <div className="no-print overflow-x-auto">{renderTable(dateTotals)}</div>
+          <div className="no-print overflow-x-auto">{renderTable(visibleDateTotals)}</div>
           {printDates.map((dates, index) => (
             <div key={index} className="print-text valuations-history-print-page">
               {renderTable(dates, true)}
+              {index === printDates.length - 1 && reportText && (
+                <div className="mt-6">
+                  {reportText.split('\n').map((line, lineIndex) => (
+                    <p key={lineIndex} className="min-h-[1em] whitespace-pre-wrap">{line}</p>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </>

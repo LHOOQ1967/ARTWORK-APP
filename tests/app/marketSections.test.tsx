@@ -283,7 +283,7 @@ describe('Art Market section auction fields', () => {
     expect(container.textContent).toContain('Previously saved sale times on a different date keep their original date.')
     const dateLabel = [...container.querySelectorAll('label')].find((label) => label.textContent === 'Date de vente')!
     await setInputValue(dateLabel.parentElement!.querySelector('input')!, '2099-12-03')
-    const saveButton = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Enregistrer')!
+    const saveButton = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Save')!
     await act(async () => saveButton.click())
     expect(mocks.writes.find((write) => write.table === 'market_auction_sessions' && write.operation === 'upsert')?.values).toEqual([
       { id: 'same-day', item_id: 'auction-item', session_datetime: '2099-12-03T15:00:00', lot_info: null },
@@ -303,7 +303,7 @@ describe('Art Market section auction fields', () => {
     await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Edit Auction lot"]')!.click())
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Remove additional sale time 2"]')!.click())
-    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Enregistrer')!.click())
+    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Save')!.click())
     expect(container.textContent).toContain('additional sale times could not be saved: Save failed')
     expect(mocks.writes.some((write) => write.table === 'market_auction_sessions' && write.operation === 'delete')).toBe(false)
   })

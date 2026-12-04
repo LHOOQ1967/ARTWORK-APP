@@ -171,6 +171,16 @@ export default function ValuationsEntryPage() {
     [artworks]
   )
 
+  const latestValuations = useMemo(() => {
+    const latest = new Map<string, Valuation>()
+    for (const valuation of valuations) {
+      const key = `${valuation.artwork_id}:${valuation.expert_contact_id}`
+      const previous = latest.get(key)
+      if (!previous || valuation.valuation_date > previous.valuation_date) latest.set(key, valuation)
+    }
+    return latest
+  }, [valuations])
+
   function draftKey(artworkId: string, expertId: string) {
     return `${valuationDate}:${artworkId}:${expertId}`
   }
@@ -455,6 +465,7 @@ export default function ValuationsEntryPage() {
                 <th className="p-3">Œuvre</th>
                 {[displayedFirstExpertId, displayedSecondExpertId].map((expertId, index) => (
                   <th key={index} className="min-w-[260px] p-3">
+                    <span className="block">Fair Market Value</span>
                     {expertId
                       ? contactLabel(
                           contacts.find((contact) => contact.id === expertId) ?? {
@@ -479,6 +490,7 @@ export default function ValuationsEntryPage() {
                       return <td key={index} className="p-3 text-gray-400">Sélectionnez un expert</td>
                     }
                     const draft = getDraft(artwork.id, expertId)
+                    const latest = latestValuations.get(`${artwork.id}:${expertId}`)
                     return (
                       <td key={expertId} className="p-3">
                         <div className="flex gap-2">
@@ -505,15 +517,11 @@ export default function ValuationsEntryPage() {
                             }
                           />
                         </div>
-                        <input
-                          aria-label={`Note d’évaluation de ${artworkLabel(artwork)}`}
-                          className="mt-2 w-full rounded border px-2 py-1"
-                          placeholder="Note facultative"
-                          value={draft.notes}
-                          onChange={(event) =>
-                            updateDraft(artwork.id, expertId, { notes: event.target.value })
-                          }
-                        />
+                        {latest && (
+                          <p className="mt-1 text-xs text-gray-500">
+                            Latest: {latest.currency} {new Intl.NumberFormat('fr-CH', { maximumFractionDigits: 2 }).format(latest.amount)} ({formatDisplayDate(latest.valuation_date)})
+                          </p>
+                        )}
                       </td>
                     )
                   })}
@@ -563,11 +571,11 @@ export default function ValuationsEntryPage() {
 
       <button
         type="button"
-        className="edit-button"
+        className="edit-button action-save"
         disabled={saving || loading}
         onClick={() => void saveValuations()}
       >
-        {saving ? 'Enregistrement…' : 'Enregistrer les évaluations'}
+        {saving ? 'Saving…' : 'Save valuations'}
       </button>
     </div>
   )

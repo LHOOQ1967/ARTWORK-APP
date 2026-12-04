@@ -10,8 +10,10 @@ const TRANSPORT_SELECT = `
   origin_address:contact_addresses!artwork_transports_origin_address_id_fkey(id, label, address, postal_code, city, country),
   destination_address:contact_addresses!artwork_transports_destination_address_id_fkey(id, label, address, postal_code, city, country),
   instruction_date, transport_date, arrival_date, notes, final_invoice_pdf_url, created_at,
+  has_crate, crate_dimensions, is_framed, framed_dimensions, group_leader_id,
   artwork:artworks!artwork_transports_artwork_id_fkey(
-    id, title, year_execution, year_execution_start, date_acquisition, status, artist:artists(first_name, last_name),
+    id, title, year_execution, year_execution_start, date_acquisition, status, destination_contact_id, destination_address_id,
+    artist:artists(first_name, last_name),
     buyer:contacts!artworks_buyer_contact_id_fkey(id, company_name, first_name, last_name),
     location:contacts!artworks_location_contact_fkey(id, company_name, first_name, last_name),
     location_address:contact_addresses!artworks_location_address_id_fkey(id, label, address, postal_code, city, country),

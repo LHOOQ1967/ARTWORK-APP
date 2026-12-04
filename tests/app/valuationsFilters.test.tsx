@@ -157,7 +157,7 @@ it('saves only visible artworks and retains hidden drafts', async () => {
   await select('Buyer', 'buyer-b')
   await enterAmount('Work B', '200')
   const button = Array.from(container.querySelectorAll('button'))
-    .find(element => element.textContent === 'Enregistrer les évaluations')!
+    .find(element => element.textContent === 'Save valuations')!
   await act(async () => button.click())
   const request = JSON.parse(String(fetchMock.mock.calls[1][1]?.body))
   expect(request.valuations.map((entry: { artworkId: string }) => entry.artworkId)).toEqual(['work-b'])
@@ -184,7 +184,7 @@ it('saves corrected insurance values with the entry date and shows the latest va
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   const button = Array.from(container.querySelectorAll('button'))
-    .find(element => element.textContent === 'Enregistrer les évaluations')!
+    .find(element => element.textContent === 'Save valuations')!
   await act(async () => button.click())
   const [url, init] = fetchMock.mock.calls[1]
   expect(url).toBe('/api/valuations/insurance')
@@ -194,6 +194,59 @@ it('saves corrected insurance values with the entry date and shows the latest va
   })
   expect(container.textContent).toContain('1 insurance value saved.')
   expect(container.textContent).toContain(`Latest: CHF 500 (${formatDisplayDate(todayIso)})`)
+})
+
+it('shows the latest fair market value for each expert and preserves existing notes when saving', async () => {
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const experts = [
+    { id: 'blondeau', company_name: 'Blondeau & Cie', first_name: null, last_name: null },
+    { id: 'other', company_name: 'Other expert', first_name: null, last_name: null },
+  ]
+  const current = {
+    id: 'current', artwork_id: 'work-a', expert_contact_id: 'blondeau',
+    valuation_date: todayIso, amount: 300, currency: 'EUR', notes: 'Existing note',
+  }
+  const fetchMock = vi.mocked(fetch)
+  fetchMock.mockResolvedValueOnce(Response.json({
+    artworks: [artworks[0]], contacts: experts, insuranceValues: [],
+    valuations: [
+      { ...current, id: 'old', valuation_date: '2000-01-01', amount: 100 },
+      current,
+      { ...current, id: 'other', expert_contact_id: 'other', valuation_date: '2001-01-01', amount: 75, currency: 'CHF' },
+    ],
+  })).mockResolvedValueOnce(Response.json({ valuations: [{ ...current, amount: 350 }] }))
+  await act(async () => root.render(<EntryPage />))
+  await select('Expert 2 (optional)', 'other')
+  const table = container.querySelector('table')!
+  const headers = Array.from(table.querySelectorAll('thead th'))
+  expect(headers[1].textContent).toBe('Fair Market ValueBlondeau & Cie')
+  expect(headers[2].textContent).toBe('Fair Market ValueOther expert')
+  const cells = table.querySelector('tbody tr')!.children
+  expect(cells[1].textContent).toContain(`Latest: EUR 300 (${formatDisplayDate(todayIso)})`)
+  expect(cells[2].textContent).toContain(`Latest: CHF 75 (${formatDisplayDate('2001-01-01')})`)
+  expect(container.querySelector('input[placeholder="Note facultative"]')).toBeNull()
+  const date = container.querySelector<HTMLInputElement>('input[type="date"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(date, '2000-01-01')
+    date.dispatchEvent(new Event('input', { bubbles: true }))
+    date.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(cells[1].textContent).toContain(`Latest: EUR 300 (${formatDisplayDate(todayIso)})`)
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(date, todayIso)
+    date.dispatchEvent(new Event('input', { bubbles: true }))
+    date.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  const amount = cells[1].querySelector<HTMLInputElement>('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, '350')
+    amount.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => Array.from(container.querySelectorAll('button'))
+    .find(button => button.textContent === 'Save valuations')!.click())
+  const request = JSON.parse(String(fetchMock.mock.calls[1][1]?.body))
+  expect(request.valuations).toMatchObject([{ artworkId: 'work-a', amount: 350, notes: 'Existing note' }])
+  expect(cells[1].textContent).toContain(`Latest: EUR 350 (${formatDisplayDate(todayIso)})`)
 })
 
 it('saves a valuation under the default expert without requiring a selection', async () => {
@@ -208,7 +261,7 @@ it('saves a valuation under the default expert without requiring a selection', a
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   const button = Array.from(container.querySelectorAll('button'))
-    .find(element => element.textContent === 'Enregistrer les évaluations')!
+    .find(element => element.textContent === 'Save valuations')!
   await act(async () => button.click())
   const request = JSON.parse(String(fetchMock.mock.calls[1][1]?.body))
   expect(request.valuations).toMatchObject([{ artworkId: 'work-a', expertContactId: 'blondeau', amount: 100 }])
@@ -451,6 +504,209 @@ it('sorts artworks by visible columns and links artists to the artwork factsheet
   const oldDateExpert = historyTable().querySelectorAll<HTMLButtonElement>('thead tr:nth-child(2) button')[2]
   await act(async () => oldDateExpert.click())
   expect(titles()).toEqual(['Work D', 'Work B', 'Work C', 'Work A'])
+  await clickHeading('Title')
+  expect(titles()).toEqual(['Work A', 'Work B', 'Work C', 'Work D'])
+  expect(historyTable().querySelector('button[title="Sort by Title"]')?.closest('th')?.getAttribute('aria-sort')).toBe('ascending')
+  await clickHeading('Title')
+  expect(titles()).toEqual(['Work D', 'Work C', 'Work B', 'Work A'])
+})
+
+it('hides fair market value columns in the screen, print and Excel export', async () => {
+  const experts = [{ id: 'blondeau', company_name: 'Blondeau & Cie', first_name: null, last_name: null }]
+  const valuations = [{
+    id: 'v', artwork_id: 'work-b', expert_contact_id: 'blondeau',
+    valuation_date: '2026-01-01', amount: 100, currency: 'EUR',
+  }]
+  const insuredArtworks = artworks.map((artwork, index) => ({
+    ...artwork,
+    insurance_value: index === 0 ? 500 : null,
+    insurance_currency: index === 0 ? 'CHF' : null,
+  }))
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ artworks: insuredArtworks, contacts: experts, valuations }))
+  mocks.buildExport.mockReset().mockResolvedValue({ xlsx: { writeBuffer: async () => new Uint8Array([1]) } })
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+    createObjectURL: vi.fn().mockReturnValue('blob:export'),
+    revokeObjectURL: vi.fn(),
+  }))
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    await act(async () => root.render(<HistoryPage />))
+    const checkbox = Array.from(container.querySelectorAll('label'))
+      .find(label => label.textContent?.trim() === 'Show Fair Market Value')!.querySelector('input')!
+    expect(checkbox.checked).toBe(true)
+    expect(historyTable().textContent).toContain('EUR 100')
+    const insurance = Array.from(container.querySelectorAll('label'))
+      .find(label => label.textContent?.trim() === 'Show insurance value')!.querySelector('input')!
+    await act(async () => insurance.click())
+    const sortValuation = Array.from(historyTable().querySelectorAll<HTMLButtonElement>('thead button'))
+      .find(button => button.title === `Sort by Blondeau & Cie, ${formatDisplayDate('2026-01-01')}`)!
+    await act(async () => sortValuation.click())
+    expect(historyTable().querySelector('tbody tr')?.children[3].textContent).toContain('Work B')
+    await act(async () => checkbox.click())
+    expect(historyTable().querySelector('tbody tr')?.children[3].textContent).toContain('Work A')
+    for (const table of container.querySelectorAll('table.valuations-history-table')) {
+      expect(table.querySelector('thead')?.textContent).not.toContain('Blondeau & Cie')
+      expect(table.querySelector('tbody')?.textContent).not.toContain('EUR 100')
+      expect(table.querySelector('tbody')?.textContent).toContain('CHF 500')
+    }
+    await act(async () => Array.from(container.querySelectorAll('button'))
+      .find(button => button.textContent === 'Export to Excel')!.click())
+    const exported = mocks.buildExport.mock.calls.at(-1)![0]
+    expect(exported.columns).toEqual([])
+    expect(exported.totals).toEqual([])
+    expect(exported.showInsurance).toBe(true)
+    expect(exported.rows.every((row: { valuations: unknown[] }) => row.valuations.length === 0)).toBe(true)
+    await act(async () => checkbox.click())
+    expect(historyTable().textContent).toContain('EUR 100')
+  } finally {
+    click.mockRestore()
+  }
+})
+
+it('shows zero and missing fair market valuations as reference without changing totals', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+    artworks: artworks.map((artwork, index) => ({
+      ...artwork,
+      insurance_value: index === 0 ? 0 : null,
+      insurance_currency: index === 0 ? 'CHF' : null,
+    })),
+    contacts: [{ id: 'expert', company_name: 'Expert', first_name: null, last_name: null }],
+    valuations: [{ id: 'zero', artwork_id: 'work-a', expert_contact_id: 'expert', valuation_date: '2026-01-01', amount: 0, currency: 'EUR' }],
+  }))
+  await act(async () => root.render(<HistoryPage />))
+  const insurance = Array.from(container.querySelectorAll('label'))
+    .find(label => label.textContent?.trim() === 'Show insurance value')!.querySelector('input')!
+  await act(async () => insurance.click())
+  for (const table of container.querySelectorAll('table.valuations-history-table')) {
+    expect(table.querySelector('thead')?.textContent).toContain('Fair market value - Expert')
+    const rows = table.querySelectorAll('tbody tr')
+    expect(rows[0].textContent?.match(/For reference/g)).toHaveLength(2)
+    expect(rows[1].textContent?.match(/For reference/g)).toHaveLength(1)
+    expect(table.querySelector('tfoot')?.textContent).toContain('EUR 0')
+    expect(table.querySelector('tfoot')?.textContent).toContain('CHF 0')
+  }
+})
+
+it('displays valuation and insurance amounts and totals without decimal places', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+    artworks: [{ ...artworks[0], insurance_value: 250.75, insurance_currency: 'CHF' }],
+    contacts: [{ id: 'expert', company_name: 'Expert', first_name: null, last_name: null }],
+    valuations: [{ id: 'v', artwork_id: 'work-a', expert_contact_id: 'expert', valuation_date: '2026-01-01', amount: 1234.55, currency: 'EUR' }],
+  }))
+  await act(async () => root.render(<HistoryPage />))
+  const insurance = Array.from(container.querySelectorAll('label'))
+    .find(label => label.textContent?.trim() === 'Show insurance value')!.querySelector('input')!
+  await act(async () => insurance.click())
+  for (const table of container.querySelectorAll('table.valuations-history-table')) {
+    const body = table.querySelector('tbody')!.textContent!
+    const footer = table.querySelector('tfoot')!.textContent!
+    expect(body).toContain(`EUR ${new Intl.NumberFormat('fr-CH').format(1235)}`)
+    expect(body).toContain('CHF 251')
+    expect(footer).toContain(`EUR ${new Intl.NumberFormat('fr-CH').format(1235)}`)
+    expect(footer).toContain('CHF 251')
+  }
+})
+
+it('prepares an editable report using the selected buyer and latest visible valuation date', async () => {
+  const expert = { id: 'expert', company_name: 'Expert', first_name: null, last_name: null }
+  const valuations = [
+    { id: 'one', artwork_id: 'work-b', expert_contact_id: 'expert', valuation_date: '2026-10-16', amount: 100, currency: 'EUR' },
+    { id: 'two', artwork_id: 'work-c', expert_contact_id: 'expert', valuation_date: '2026-10-16', amount: 50, currency: 'EUR' },
+  ]
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+    artworks: artworks.map(artwork => ({ ...artwork, insurance_value: 200, insurance_currency: 'CHF' })),
+    contacts: [expert], valuations,
+    insuranceValues: [{ artwork_id: 'work-b', insurance_date: '2026-11-20' }],
+  }))
+  mocks.buildExport.mockReset().mockResolvedValue({ xlsx: { writeBuffer: async () => new Uint8Array([1]) } })
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+    createObjectURL: vi.fn().mockReturnValue('blob:export'),
+    revokeObjectURL: vi.fn(),
+  }))
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    await act(async () => root.render(<HistoryPage />))
+    await select('Buyer', 'buyer-b')
+    const reportSubtitle = Array.from(container.querySelectorAll('label'))
+      .find(label => label.textContent?.trim() === 'Report subtitle')!.querySelector('input')!
+    const reportText = container.querySelector<HTMLTextAreaElement>('textarea')!
+    expect(reportSubtitle.value).toBe('Fair market value on 16 October 2026')
+    expect(reportText.value).toContain('montant total de EUR 150')
+    expect(reportText.value).toContain('[date]')
+    expect(reportText.value).toContain('[lieu]')
+    expect(reportText.value).toContain('[signature]')
+    const insurance = Array.from(container.querySelectorAll('label'))
+      .find(label => label.textContent?.trim() === 'Show insurance value')!.querySelector('input')!
+    await act(async () => insurance.click())
+    expect(reportSubtitle.value).toBe('Fair market value and insurance value on 20 November 2026')
+    expect(reportText.value).toContain('[montant total]')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(reportSubtitle, 'Custom subtitle')
+      reportSubtitle.dispatchEvent(new Event('input', { bubbles: true }))
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reportText, 'Custom first line\nSecond line')
+      reportText.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => insurance.click())
+    expect(reportSubtitle.value).toBe('Custom subtitle')
+    expect(reportText.value).toBe('Custom first line\nSecond line')
+    expect(container.textContent).toContain('The calculated total has changed.')
+    const printPages = container.querySelectorAll('.valuations-history-print-page')
+    expect(printPages[printPages.length - 1].textContent).toContain('Custom first line')
+    expect(printPages[printPages.length - 1].textContent).toContain('Second line')
+    await act(async () => Array.from(container.querySelectorAll('button'))
+      .find(button => button.textContent === 'Export to Excel')!.click())
+    expect(mocks.buildExport.mock.calls.at(-1)![0]).toMatchObject({
+      title: 'Other buyer', subtitle: 'Custom subtitle', reportText: 'Custom first line\nSecond line',
+    })
+    await act(async () => Array.from(container.querySelectorAll('button'))
+      .find(button => button.textContent === 'Reset subtitle')!.click())
+    expect(reportSubtitle.value).toBe('Fair market value on 16 October 2026')
+  } finally {
+    click.mockRestore()
+  }
+})
+
+it('does not combine incomplete, multi-currency or separate estimates into a report total', async () => {
+  const expert = { id: 'expert', company_name: 'Expert', first_name: null, last_name: null }
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+    artworks: artworks.map((artwork, index) => ({
+      ...artwork,
+      insurance_value: index === 0 ? 300 : index === 1 ? 400 : null,
+      insurance_currency: index < 2 ? 'CHF' : null,
+    })),
+    contacts: [expert],
+    valuations: [
+      { id: 'a', artwork_id: 'work-a', expert_contact_id: 'expert', valuation_date: '2026-10-16', amount: 10, currency: 'EUR' },
+      { id: 'b', artwork_id: 'work-b', expert_contact_id: 'expert', valuation_date: '2026-10-16', amount: 20, currency: 'CHF' },
+      { id: 'c', artwork_id: 'work-c', expert_contact_id: 'expert', valuation_date: '2026-10-16', amount: 30, currency: 'EUR' },
+      { id: 'old', artwork_id: 'work-a', expert_contact_id: 'expert', valuation_date: '2025-01-01', amount: 5, currency: 'EUR' },
+    ],
+    insuranceValues: [
+      { artwork_id: 'work-a', insurance_date: '2026-09-10' },
+      { artwork_id: 'work-b', insurance_date: '2026-11-20' },
+    ],
+  }))
+  await act(async () => root.render(<HistoryPage />))
+  const text = container.querySelector<HTMLTextAreaElement>('textarea')!
+  const subtitle = Array.from(container.querySelectorAll('label'))
+    .find(label => label.textContent?.trim() === 'Report subtitle')!.querySelector('input')!
+  expect(text.value).toContain('[montant total]')
+  await select('Buyer', 'buyer-a')
+  expect(text.value).toContain('[montant total]')
+  await setAllValuations(false)
+  expect(text.value).toContain('montant total de EUR 10')
+  await select('Buyer', 'buyer-b')
+  expect(text.value).toContain('[montant total]')
+  const market = Array.from(container.querySelectorAll('label'))
+    .find(label => label.textContent?.trim() === 'Show Fair Market Value')!.querySelector('input')!
+  const insurance = Array.from(container.querySelectorAll('label'))
+    .find(label => label.textContent?.trim() === 'Show insurance value')!.querySelector('input')!
+  await act(async () => { market.click(); insurance.click() })
+  expect(subtitle.value).toBe('Insurance value on 20 November 2026')
+  expect(text.value).toContain('[montant total]')
+  await select('Buyer', 'buyer-a')
+  expect(subtitle.value).toBe('Insurance value on 10 September 2026')
+  expect(text.value).toContain('montant total de CHF 300')
 })
 
 it('exports the filtered artworks, visible valuations and corresponding totals', async () => {
@@ -700,7 +956,7 @@ it('saves a value under the automatically selected second expert', async () => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   const button = Array.from(container.querySelectorAll('button'))
-    .find(element => element.textContent === 'Enregistrer les évaluations')!
+    .find(element => element.textContent === 'Save valuations')!
   await act(async () => button.click())
   const request = JSON.parse(String(fetchMock.mock.calls[1][1]?.body))
   expect(request.valuations).toMatchObject([{ artworkId: 'work-a', expertContactId: 'paul', amount: 250 }])

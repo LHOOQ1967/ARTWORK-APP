@@ -73,7 +73,7 @@ export default function ContactAddressesEditor({
             />
           ))}
           <button
-            className="edit-button"
+            className="edit-button action-save"
             type="button"
             onClick={() =>
               void run(
@@ -90,17 +90,17 @@ export default function ContactAddressesEditor({
               )
             }
           >
-            Enregistrer
+            Save
           </button>
           <button
-            className="edit-button"
+            className="edit-button action-delete"
             type="button"
             onClick={() => {
-              if (!window.confirm('Supprimer cette adresse ?')) return
+              if (!window.confirm('Delete this address?')) return
               void run(supabase.from('contact_addresses').delete().eq('id', row.id))
             }}
           >
-            Supprimer
+            Delete
           </button>
         </div>
       ))}

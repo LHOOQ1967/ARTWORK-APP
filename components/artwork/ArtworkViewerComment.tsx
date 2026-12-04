@@ -218,7 +218,7 @@ export default function ArtworkViewerComments({ artworkId }: { artworkId: string
               onInput={event => { setDraftHtml(event.currentTarget.innerHTML); setErrorMessage(''); setSaved(false) }}
               style={editorStyle} />
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              <button type="button" className="edit-button" onClick={() => void saveComment()}
+              <button type="button" className="edit-button action-save" onClick={() => void saveComment()}
                 disabled={saving || isHtmlEffectivelyEmpty(draftHtml) || (!canManage && !targetId)}>
                 {saving ? 'Saving...' : 'Save Comment'}
               </button>
@@ -255,7 +255,7 @@ export default function ArtworkViewerComments({ artworkId }: { artworkId: string
                       setErrorMessage('')
                       if (editorRef.current) { editorRef.current.innerHTML = comment.comment; editorRef.current.focus() }
                     }}>Edit</button>
-                    <button type="button" aria-label="Delete comment" disabled={saving} onClick={() => void deleteComment(comment.id)}>Delete</button>
+                    <button className="action-delete" type="button" aria-label="Delete comment" disabled={saving} onClick={() => void deleteComment(comment.id)}>Delete</button>
                   </>}
                 </div>
               </div>

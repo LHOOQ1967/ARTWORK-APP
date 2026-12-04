@@ -14,6 +14,18 @@ describe('transport input parsing', () => {
     })
   })
 
+  it('validates packing details without discarding unchecked dimensions', () => {
+    expect(parseTransportInput({
+      has_crate: false, crate_dimensions: ' 120 x 80 x 50 cm ',
+      is_framed: true, framed_dimensions: '100 x 70 cm',
+    }, false)).toEqual({
+      has_crate: false, crate_dimensions: '120 x 80 x 50 cm',
+      is_framed: true, framed_dimensions: '100 x 70 cm',
+    })
+    expect(parseTransportInput({ has_crate: 'true' }, false)).toBeNull()
+    expect(parseTransportInput({ is_framed: null }, false)).toBeNull()
+  })
+
   it('validates quote amount and currency', () => {
     expect(parseQuoteInput({ amount: -1 }, false)).toBeNull()
     expect(parseQuoteInput({ currency: 'XXX' }, false)).toBeNull()
