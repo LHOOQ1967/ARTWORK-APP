@@ -5,7 +5,7 @@ import { privateImageUrl } from '@/lib/privateImageUrl'
 type ExportValuation = {
   valuation_date: string
   amount: number
-  currency: string
+  currency: string | null
 }
 
 type ExportImage = {
@@ -18,7 +18,7 @@ export type ValuationHistoryExport = {
   title: string
   subtitle: string
   reportText: string
-  columns: { date: string; expert: string }[]
+  columns: { date: string; expert: string; kind?: 'insurance' }[]
   showAcquisitionDate: boolean
   showAcquisitionCost: boolean
   showLocation: boolean
@@ -146,7 +146,8 @@ export async function buildValuationHistoryWorkbook(
   const descriptionColumn = artistColumn + 1
   const locationColumn = data.showLocation ? descriptionColumn + 1 : null
   const costColumn = data.showAcquisitionCost ? descriptionColumn + (data.showLocation ? 2 : 1) : null
-  const insuranceColumn = data.showInsurance ? fixedColumns + data.columns.length + 1 : null
+  const insuranceColumn = data.showInsurance && !data.columns.some(column => column.kind === 'insurance')
+    ? fixedColumns + data.columns.length + 1 : null
   const lastColumn = fixedColumns + data.columns.length + (insuranceColumn ? 1 : 0)
   sheet.addRow([data.title])
   sheet.mergeCells(1, 1, 1, lastColumn)
@@ -160,12 +161,12 @@ export async function buildValuationHistoryWorkbook(
   sheet.getRow(2).height = 40
   sheet.addRow([
     ...headers,
-    ...data.columns.map(column => new Date(`${column.date}T00:00:00Z`)),
+    ...data.columns.map(column => column.date ? new Date(`${column.date}T00:00:00Z`) : 'Undated'),
     ...(insuranceColumn ? ['Insurance value'] : []),
   ])
   sheet.addRow([
     ...Array<string>(fixedColumns).fill(''),
-    ...data.columns.map(column => `Fair market value - ${column.expert}`),
+    ...data.columns.map(column => column.kind === 'insurance' ? 'Insurance value' : `Fair market value - ${column.expert}`),
     ...(insuranceColumn ? [''] : []),
   ])
   for (let column = 1; column <= fixedColumns; column++) sheet.mergeCells(3, column, 4, column)
@@ -216,9 +217,10 @@ export async function buildValuationHistoryWorkbook(
     if (locationColumn) values.push(artwork.location)
     if (data.showAcquisitionCost) values.push(artwork.acquisitionCost ?? '')
     for (const valuation of artwork.valuations) {
-      values.push(valuation ? valuation.amount : 'For reference')
+      if (valuation) values.push(valuation.currency || valuation.amount === 0 ? valuation.amount : '—')
+      else values.push('For reference')
     }
-    if (insuranceColumn) values.push(artwork.insuranceValue ?? '')
+    if (insuranceColumn) values.push(artwork.insuranceValue ?? 'For reference')
     const row = sheet.addRow(values)
     const descriptionLines = wrappedTextLines(artwork.description, descriptionWidth, measure)
     const chunks = Array.from({ length: Math.ceil(descriptionLines.length / 26) }, (_, index) => {
@@ -255,8 +257,9 @@ export async function buildValuationHistoryWorkbook(
     for (let index = 0; index < data.columns.length; index++) {
       row.getCell(fixedColumns + index + 1).alignment = { horizontal: 'right', vertical: 'top', wrapText: true }
       const valuation = artwork.valuations[index]
-      if (valuation) row.getCell(fixedColumns + index + 1).numFmt = valuation.amount === 0
+      if (valuation?.currency) row.getCell(fixedColumns + index + 1).numFmt = valuation.amount === 0
         ? valuationFormat(valuation.currency) : valuationMonetaryFormat(valuation.currency)
+      else if (valuation?.amount === 0) row.getCell(fixedColumns + index + 1).numFmt = '0;-0;"For reference"'
     }
     if (insuranceColumn) {
       const cell = row.getCell(insuranceColumn)
@@ -264,19 +267,20 @@ export async function buildValuationHistoryWorkbook(
       if (artwork.insuranceValue != null && artwork.insuranceCurrency && /^[A-Za-z]{3}$/.test(artwork.insuranceCurrency)) {
         cell.numFmt = artwork.insuranceValue === 0
           ? valuationFormat(artwork.insuranceCurrency) : valuationMonetaryFormat(artwork.insuranceCurrency)
-      }
+      } else if (artwork.insuranceValue === 0) cell.numFmt = '0;-0;"For reference"'
     }
 
     artwork.valuations.forEach((value, index) => {
       if (!value) return
       const record = records.addRow([
         artwork.artist, artwork.description, data.columns[index].expert,
-        new Date(`${value.valuation_date}T00:00:00Z`), value.amount, value.currency,
+        value.valuation_date ? new Date(`${value.valuation_date}T00:00:00Z`) : '', value.amount, value.currency,
       ])
       if (descriptionRichText) record.getCell(2).value = { richText: descriptionRichText }
       record.alignment = { vertical: 'top', wrapText: true }
       record.getCell(4).numFmt = 'mm-dd-yy'
-      record.getCell(5).numFmt = value.amount === 0 ? valuationFormat(value.currency) : valuationMonetaryFormat(value.currency)
+      if (value.currency) record.getCell(5).numFmt = value.amount === 0 ? valuationFormat(value.currency) : valuationMonetaryFormat(value.currency)
+      else if (value.amount === 0) record.getCell(5).numFmt = '0;-0;"For reference"'
     })
 
     if (artwork.imageUrl) {
@@ -350,9 +354,11 @@ export async function buildValuationHistoryWorkbook(
       }
       const row = sheet.addRow(rowValues)
       row.font = { bold: true }
+      row.height = sheet.properties.defaultRowHeight * 2
+      row.alignment = { vertical: 'middle', wrapText: true }
       for (let column = descriptionColumn + 1; column <= lastColumn; column++) {
         const cell = row.getCell(column)
-        cell.alignment = { horizontal: 'right', vertical: 'top', wrapText: true }
+        cell.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true }
         if (typeof cell.value === 'number' && currency) {
           cell.numFmt = column === costColumn ? monetaryFormat(currency) : valuationMonetaryFormat(currency)
         }
@@ -396,7 +402,7 @@ export async function buildValuationHistoryWorkbook(
   }
 
   if (data.reportText) {
-    sheet.addRow([])
+    sheet.addRow([]).height = sheet.properties.defaultRowHeight * 2
     const width = Math.floor(sheet.columns.reduce((total, column) => total + (column.width ?? 0) * 7, 0) * 0.95)
     const height = wrappedTextLines(data.reportText, width, measure).length * 15 + 8
     const firstRow = sheet.rowCount + 1

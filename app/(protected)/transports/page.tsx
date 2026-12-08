@@ -9,34 +9,101 @@ import { privateImageUrl } from '@/lib/privateImageUrl'
 import { addressLabel, type ContactAddress } from '@/components/contacts/ContactAddressSelect'
 import CommissionInvoiceFileInput from '@/components/CommissionInvoiceFileInput'
 import {
-  artworkLabel, contactLabel, formatShipmentDate as formatDate, groupShipments, shipmentDestination, shipmentGroupStatus, STATUSES,
+  artworkLabel, contactLabel, groupShipments, shipmentGroupStatus, STATUSES,
   type ArtworkOption, type ContactRef, type Quote, type Transport,
 } from '@/lib/shipmentPresentation'
 
 const CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP', 'HKD'] as const
-
-type HistoryRow = {
-  id: string
-  started_at: string
-  ended_at: string | null
-  contact: ContactRef | null
-  address: Partial<ContactAddress> | null
+const CONTACT_FIELD_STYLES = {
+  labelClassName: '!mb-1 !font-medium !tracking-normal',
+  inputClassName: '!h-[38px] !rounded !border-black !py-2 !pr-16 !text-sm !font-medium',
+  resetButtonClassName: '!top-1/2 !-translate-y-1/2 !min-h-0 !h-7 !rounded !py-0 !text-xs',
 }
 
 function PlaceLine({
   label,
   contact,
   address,
+  bold = false,
 }: Readonly<{
   label: string
   contact: ContactRef | null | undefined
   address: Partial<ContactAddress> | null | undefined
+  bold?: boolean
 }>) {
   return (
     <p>
-      {label}: {contactLabel(contact)}
-      {address && <span className="text-gray-600"> — {addressLabel(address)}</span>}
+      {label}: <span className={bold ? 'font-bold' : undefined}>
+        {contactLabel(contact)}
+        {address && <span className="text-gray-600"> — {addressLabel(address)}</span>}
+      </span>
     </p>
+  )
+}
+
+function ShipmentCheckbox({
+  label, value, symbol, disabled = false, title, onChange,
+}: Readonly<{
+  label: string
+  value: boolean | null
+  symbol?: string
+  disabled?: boolean
+  title?: string
+  onChange: () => void
+}>) {
+  return (
+    <span className="relative inline-flex h-[21px] w-[21px] shrink-0">
+      <input type="checkbox" aria-label={label} aria-checked={value === null ? 'mixed' : value}
+        checked={value === true} disabled={disabled}
+        ref={(input) => { if (input) input.indeterminate = value === null }}
+        title={title}
+        className={`m-0 h-[21px] w-[21px] rounded-sm border ${value === true ? 'accent-[#006b42]' : 'appearance-none border-gray-500 bg-white'}`}
+        onChange={onChange} />
+      {value !== true && (
+        <span aria-hidden="true"
+         className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm leading-none text-black">
+         {symbol}
+        </span>
+      )}
+    </span>
+  )
+}
+
+function PackingCheckbox({
+  label, value, disabled, onChange,
+}: Readonly<{
+  label: string
+  value: boolean | null
+  disabled: boolean
+  onChange: (value: boolean | null) => void
+}>) {
+  const state = value === null ? 'Unknown' : value ? 'Yes' : 'No'
+  return (
+    <label className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
+      <ShipmentCheckbox label={label} value={value} disabled={disabled}
+        symbol={value === null ? '?' : value ? undefined : 'x'}
+        title={`${label}: ${state}. Checkmark = Yes, x = No, ? = Unknown. Click to change.`}
+        onChange={() => onChange(value === null ? true : value ? false : null)} />
+      {label}
+    </label>
+  )
+}
+
+function PackingDimensions({
+  label, state, value, disabled, placeholder, onChange,
+}: Readonly<{
+  label: string
+  state: boolean | null
+  value: string
+  disabled: boolean
+  placeholder: string
+  onChange: (value: string) => void
+}>) {
+  return (
+    <input aria-label={label} className="w-52 max-w-full rounded border px-3 py-2"
+      disabled={disabled} readOnly={state !== true} placeholder={placeholder}
+      value={state === true ? value : state === false ? 'No' : 'Unknown'}
+      onChange={(event) => { if (state === true) onChange(event.target.value) }} />
   )
 }
 
@@ -216,13 +283,11 @@ export default function TransportsPage() {
         <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <legend className="text-sm font-semibold">Status</legend>
           {STATUSES.map((status) => (
-            <label key={status} className="flex items-center gap-2 text-[21px]">
-              <input
-                type="checkbox"
-                className="h-[21px] w-[21px]"
+            <label key={status} className="flex items-center gap-2">
+              <input type="checkbox" aria-label={status} className="accent-[#006b42]"
                 checked={statusFilter.includes(status)}
-                onChange={(event) => setStatusFilter((previous) =>
-                  event.target.checked ? [...previous, status] : previous.filter((item) => item !== status)
+                onChange={() => setStatusFilter((previous) =>
+                  previous.includes(status) ? previous.filter((item) => item !== status) : [...previous, status]
                 )}
               />
               {status}
@@ -259,9 +324,6 @@ export default function TransportsPage() {
                 item.id !== group.id && !item.group_leader_id &&
                 !transports.some((other) => other.group_leader_id === item.id) &&
                 !item.arrival_date && !group.main.arrival_date &&
-                shipmentDestination(item).contact &&
-                shipmentDestination(item).contact === shipmentDestination(group.main).contact &&
-                shipmentDestination(item).address === shipmentDestination(group.main).address &&
                 !group.allMembers.some((member) => member.artwork_id === item.artwork_id) &&
                 matchesClient(item.artwork_id)
               )}
@@ -305,31 +367,26 @@ function TransportCard({
     transport.instruction_contact_id ?? 'all'
   )
   const [notes, setNotes] = useState(transport.notes ?? '')
-  const [hasCrate, setHasCrate] = useState(transport.has_crate ?? false)
+  const [hasCrate, setHasCrate] = useState<boolean | null>(transport.has_crate ?? null)
   const [crateDimensions, setCrateDimensions] = useState(transport.crate_dimensions ?? '')
-  const [isFramed, setIsFramed] = useState(transport.is_framed ?? false)
+  const [isFramed, setIsFramed] = useState<boolean | null>(transport.is_framed ?? null)
   const [framedDimensions, setFramedDimensions] = useState(transport.framed_dimensions ?? '')
   const [finalInvoiceFile, setFinalInvoiceFile] = useState<File>()
   const [saving, setSaving] = useState(false)
-  const [history, setHistory] = useState<HistoryRow[] | null>(null)
   const [candidateId, setCandidateId] = useState('all')
-
-  async function toggleHistory() {
-    if (history) {
-      setHistory(null)
-      return
-    }
-    const response = await fetchWithAuth(`/api/transports?artworkId=${transport.artwork_id}`)
-    const payload = (await response.json().catch(() => ({}))) as { history?: HistoryRow[] }
-    setHistory(payload.history ?? [])
-  }
+  const currentCities = [...new Set(members.map((member) =>
+    member.artwork?.location_address?.city?.trim() || '—'
+  ))].join(', ')
+  const destinationCities = [...new Set(members.map((member) =>
+    (member.destination_address ?? member.artwork?.artwork_destination_address)?.city?.trim() || '—'
+  ))].join(', ')
 
   const dateField = (key: keyof typeof dates, label: string) => (
     <label className="flex flex-col gap-1 text-sm font-medium">
       {label}
       <input
         type="date"
-        className="w-40 max-w-full rounded border bg-white px-3 py-2"
+        className="h-[38px] w-40 max-w-full rounded border border-black bg-white px-3 py-2"
         disabled={!canEdit || saving}
         value={dates[key]}
         onChange={(event) => setDates((prev) => ({ ...prev, [key]: event.target.value }))}
@@ -338,7 +395,7 @@ function TransportCard({
   )
 
   return (
-    <section className="space-y-4 rounded border p-4">
+    <section className="space-y-4 rounded border-4 p-4">
       <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4">
         {transport.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -367,11 +424,11 @@ function TransportCard({
           {canEdit && (
             <div className="flex min-w-0 max-w-full flex-wrap items-end gap-3">
               <SearchSelect
-                label="Add an existing shipment"
+                label="Add an artwork"
                 valueId={candidateId}
                 onChangeId={setCandidateId}
                 options={candidates.map((item) => ({ id: item.id, label: artworkLabel(item.artwork) }))}
-                allLabel="Select shipment"
+                allLabel="Select an artwork"
                 className="!w-[360px] !min-w-0 !flex-[0_1_360px]"
                 labelClassName="!font-normal"
               />
@@ -396,35 +453,16 @@ function TransportCard({
           </span>
         </div>
         <div className="col-start-2 mt-2 grid min-w-0 gap-y-1 break-words text-base">
-          {transport.arrival_date ? (
-            <>
-              <PlaceLine
-                label="Previous location"
-                contact={transport.origin}
-                address={transport.origin_address}
-              />
-              <PlaceLine
-                label="Delivered to"
-                contact={transport.destination}
-                address={transport.destination_address}
-              />
-            </>
-          ) : (
-            <>
-              <PlaceLine
-                label="Current location"
-                contact={transport.artwork?.location}
-                address={transport.artwork?.location_address}
-              />
-              <PlaceLine
-                label="Destination"
-                contact={transport.destination ?? transport.artwork?.artwork_destination}
-                address={
-                  transport.destination_address ?? transport.artwork?.artwork_destination_address
-                }
-              />
-            </>
-          )}
+          <PlaceLine
+            label={transport.arrival_date ? 'Previous location' : 'Current location'}
+            contact={transport.arrival_date ? transport.origin : transport.artwork?.location}
+            address={transport.arrival_date ? transport.origin_address : transport.artwork?.location_address}
+          />
+          <PlaceLine bold
+            label={transport.arrival_date ? 'Delivered to' : 'Destination'}
+            contact={transport.arrival_date ? transport.destination : transport.destination ?? transport.artwork?.artwork_destination}
+            address={transport.arrival_date ? transport.destination_address : transport.destination_address ?? transport.artwork?.artwork_destination_address}
+          />
         </div>
       </div>
 
@@ -433,24 +471,14 @@ function TransportCard({
       )}
       <div className="ml-32 flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3 text-sm font-medium">
-          <label className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
-            <input type="checkbox" checked={hasCrate} disabled={!canEdit || saving}
-              onChange={(event) => setHasCrate(event.target.checked)} />
-            Crate
-          </label>
-          <input aria-label="Crate dimensions" className="w-52 max-w-full rounded border px-3 py-2" disabled={!canEdit || saving}
-            placeholder="e.g. 120 x 80 x 50 cm" value={crateDimensions}
-            onChange={(event) => setCrateDimensions(event.target.value)} />
+          <PackingCheckbox label="Crate" value={hasCrate} disabled={!canEdit || saving} onChange={setHasCrate} />
+          <PackingDimensions label="Crate dimensions" state={hasCrate} value={crateDimensions}
+            disabled={!canEdit || saving} placeholder="e.g. 120 x 80 x 50 cm" onChange={setCrateDimensions} />
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3 text-sm font-medium">
-          <label className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
-            <input type="checkbox" checked={isFramed} disabled={!canEdit || saving}
-              onChange={(event) => setIsFramed(event.target.checked)} />
-            Framed artwork
-          </label>
-          <input aria-label="Framed artwork dimensions" className="w-52 max-w-full rounded border px-3 py-2" disabled={!canEdit || saving}
-            placeholder="e.g. 120 x 80 x 10 cm" value={framedDimensions}
-            onChange={(event) => setFramedDimensions(event.target.value)} />
+          <PackingCheckbox label="Framed artwork" value={isFramed} disabled={!canEdit || saving} onChange={setIsFramed} />
+          <PackingDimensions label="Framed artwork dimensions" state={isFramed} value={framedDimensions}
+            disabled={!canEdit || saving} placeholder="e.g. 120 x 80 x 10 cm" onChange={setFramedDimensions} />
         </div>
       </div>
 
@@ -461,8 +489,11 @@ function TransportCard({
       {(transport.quotes.length > 0 || canEdit) && (
         <div>
           {transport.quotes.length > 0 && (
-            <div className="mb-2 flex items-center">
-              <h3 className="w-32 font-semibold">Quotes</h3>
+            <div className="mb-2 flex flex-wrap items-center gap-x-1 gap-y-1">
+              <h3 className="shrink-0 font-semibold">Quotes</h3>
+              <span className="min-w-0 font-normal">
+                {currentCities} — {destinationCities}
+              </span>
             </div>
           )}
           <div className="space-y-2">
@@ -495,7 +526,7 @@ function TransportCard({
       )}
 
       <div className="flex flex-wrap items-end gap-3">
-        {dateField('instruction_date', 'Transport instructions')}
+        {dateField('instruction_date', 'Shipment instructions')}
         {canEdit ? (
           <SearchSelect
             label="Instructions given to"
@@ -503,8 +534,8 @@ function TransportCard({
             onChangeId={setInstructionContactId}
             options={contactOptions}
             allLabel="Clear"
-            className="!min-w-0 !flex-[0_1_240px]"
-            labelClassName="!font-normal"
+            className="!w-60 !min-w-0 !flex-[0_1_240px]"
+            {...CONTACT_FIELD_STYLES}
           />
         ) : (
           <div className="flex flex-col gap-1 text-sm font-normal">
@@ -515,7 +546,7 @@ function TransportCard({
             </span>
           </div>
         )}
-        {dateField('transport_date', 'Transport date')}
+        {dateField('transport_date', 'Shipment date')}
         {dateField('arrival_date', 'Arrival at destination')}
         <label className="flex flex-col gap-1 text-sm font-medium">
           Notes
@@ -547,14 +578,14 @@ function TransportCard({
             Open final invoice
           </a>
         )}
-        <button className="edit-button" type="button" onClick={() => void toggleHistory()}>
-          {history ? 'Hide location history' : 'Location history'}
-        </button>
         {canEdit && (
           <div className="ml-auto flex gap-3">
             <button
-              className="edit-button action-save"
+              className="edit-button action-save action-icon-only"
               type="button"
+              aria-label={saving ? 'Saving shipment' : 'Save shipment'}
+              title={saving ? 'Saving shipment' : 'Save shipment'}
+              aria-busy={saving}
               disabled={saving}
               onClick={() =>
                 void run(async () => {
@@ -585,53 +616,23 @@ function TransportCard({
                   }
                 })
               }
-            >
-              {saving ? 'Saving...' : 'Save'}
-            </button>
+            />
             <button
-              className="edit-button action-delete"
+              className="edit-button action-delete action-icon-only"
               type="button"
+              aria-label="Delete shipment"
+              title="Delete shipment"
               disabled={saving || hasGroupedArtworks}
               onClick={() => {
                 if (!window.confirm('Delete this shipment and its quotes?')) return
                 void run(() => send(`/api/transports/${transport.id}`, 'DELETE'))
               }}
-            >
-              Delete
-            </button>
+            />
             {hasGroupedArtworks && <span className="text-sm text-gray-600">Remove grouped artworks before deleting.</span>}
           </div>
         )}
       </div>
 
-      {history && (
-        <ul className="space-y-1 text-[17px]">
-          {history.length === 0 && <li className="text-gray-600">No location history.</li>}
-          {history.map((row) => (
-            <li key={row.id} className="flex items-center gap-3">
-              <span>
-                {formatDate(row.started_at)} — {contactLabel(row.contact)}{row.address ? ` (${addressLabel(row.address)})` : ''}
-              </span>
-              {canEdit && (
-                <button
-                  type="button"
-                  aria-label="Delete this history entry"
-                  title="Delete"
-                  className="text-red-700 hover:text-red-900 action-delete action-icon-only"
-                  style={{ marginLeft: 0 }}
-                  onClick={() => {
-                    if (!window.confirm('Delete this history entry?')) return
-                    void run(async () => {
-                      await send(`/api/location-history/${row.id}`, 'DELETE')
-                      setHistory((prev) => (prev ? prev.filter((r) => r.id !== row.id) : prev))
-                    })
-                  }}
-                ></button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   )
 }
@@ -644,25 +645,10 @@ function GroupedArtwork({
   canEdit: boolean
   run: (action: () => Promise<void>) => Promise<void>
 }>) {
-  const [hasCrate, setHasCrate] = useState(transport.has_crate ?? false)
+  const [hasCrate, setHasCrate] = useState<boolean | null>(transport.has_crate ?? null)
   const [crateDimensions, setCrateDimensions] = useState(transport.crate_dimensions ?? '')
-  const [isFramed, setIsFramed] = useState(transport.is_framed ?? false)
+  const [isFramed, setIsFramed] = useState<boolean | null>(transport.is_framed ?? null)
   const [framedDimensions, setFramedDimensions] = useState(transport.framed_dimensions ?? '')
-  const [notes, setNotes] = useState(transport.notes ?? '')
-  const [history, setHistory] = useState<HistoryRow[] | null>(null)
-
-  async function toggleHistory() {
-    if (history) {
-      setHistory(null)
-      return
-    }
-    await run(async () => {
-      const response = await fetchWithAuth(`/api/transports?artworkId=${transport.artwork_id}`)
-      const payload = await response.json() as { history?: HistoryRow[]; error?: string }
-      if (!response.ok) throw new Error(payload.error ?? 'Unable to load location history.')
-      setHistory(payload.history ?? [])
-    })
-  }
 
   return (
     <div className="space-y-3 rounded border bg-transparent p-3">
@@ -685,69 +671,48 @@ function GroupedArtwork({
             <PlaceLine label={transport.arrival_date ? 'Previous location' : 'Current location'}
               contact={transport.arrival_date ? transport.origin : transport.artwork?.location}
               address={transport.arrival_date ? transport.origin_address : transport.artwork?.location_address} />
-            <PlaceLine label={transport.arrival_date ? 'Delivered to' : 'Destination'}
+            <PlaceLine bold label={transport.arrival_date ? 'Delivered to' : 'Destination'}
               contact={transport.destination ?? transport.artwork?.artwork_destination}
               address={transport.destination_address ?? transport.artwork?.artwork_destination_address} />
           </div>
         </div>
+        {canEdit && (
+          <div className="ml-auto flex shrink-0 gap-2">
+            <button type="button" className="edit-button action-save action-icon-only"
+              aria-label="Save artwork details" title="Save artwork details"
+              onClick={() => void run(() =>
+                send(`/api/transports/${transport.id}`, 'PATCH', {
+                  has_crate: hasCrate, crate_dimensions: crateDimensions,
+                  is_framed: isFramed, framed_dimensions: framedDimensions,
+                }))} />
+            <button type="button" className="edit-button action-delete action-icon-only"
+              aria-label="Remove from shipment" title="Remove from shipment"
+              onClick={() => {
+                if (!window.confirm('Remove this artwork from the shipment? Its current dates and its own quotes will be kept.')) return
+                void run(() => send(`/api/transports/${leaderId}/group`, 'DELETE', { member_id: transport.id }))
+              }} />
+          </div>
+        )}
       </div>
       <div className="ml-32 flex flex-wrap items-end gap-4">
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3 text-sm font-medium">
-            <label className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
-              <input type="checkbox" checked={hasCrate} disabled={!canEdit}
-                onChange={(event) => setHasCrate(event.target.checked)} /> Crate
-            </label>
-            <input aria-label="Crate dimensions" className="w-52 max-w-full rounded border px-3 py-2" disabled={!canEdit}
-              placeholder="e.g. 120 x 80 x 50 cm"
-              value={crateDimensions} onChange={(event) => setCrateDimensions(event.target.value)} />
+            <PackingCheckbox label="Crate" value={hasCrate} disabled={!canEdit} onChange={setHasCrate} />
+            <PackingDimensions label="Crate dimensions" state={hasCrate} value={crateDimensions}
+              disabled={!canEdit} placeholder="e.g. 120 x 80 x 50 cm" onChange={setCrateDimensions} />
           </div>
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3 text-sm font-medium">
-            <label className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
-              <input type="checkbox" checked={isFramed} disabled={!canEdit}
-                onChange={(event) => setIsFramed(event.target.checked)} /> Framed artwork
-            </label>
-            <input aria-label="Framed artwork dimensions" className="w-52 max-w-full rounded border px-3 py-2" disabled={!canEdit}
-              placeholder="e.g. 120 x 80 x 10 cm"
-              value={framedDimensions} onChange={(event) => setFramedDimensions(event.target.value)} />
+            <PackingCheckbox label="Framed artwork" value={isFramed} disabled={!canEdit} onChange={setIsFramed} />
+            <PackingDimensions label="Framed artwork dimensions" state={isFramed} value={framedDimensions}
+              disabled={!canEdit} placeholder="e.g. 120 x 80 x 10 cm" onChange={setFramedDimensions} />
           </div>
         </div>
-        <label className="flex min-w-0 max-w-full flex-col gap-1 text-sm font-medium">
-          Notes
-          <input className="w-[318px] max-w-full rounded border px-3 py-2" disabled={!canEdit}
-            value={notes} onChange={(event) => setNotes(event.target.value)} />
-        </label>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="edit-button" onClick={() => void toggleHistory()}>
-          {history ? 'Hide location history' : 'Location history'}
-        </button>
-        {transport.final_invoice_pdf_url && (
+      {transport.final_invoice_pdf_url && (
+        <div className="flex flex-wrap items-center gap-3">
           <a className="text-sm text-blue-700 underline" href={transport.final_invoice_pdf_url}
             target="_blank" rel="noreferrer">Previous invoice (not the shipment invoice)</a>
-        )}
-        {canEdit && (
-          <>
-            <button type="button" className="edit-button action-save" onClick={() => void run(() =>
-              send(`/api/transports/${transport.id}`, 'PATCH', {
-                has_crate: hasCrate, crate_dimensions: crateDimensions,
-                is_framed: isFramed, framed_dimensions: framedDimensions, notes,
-              }))}>Save artwork details</button>
-            <button type="button" className="edit-button action-delete" onClick={() => {
-              if (!window.confirm('Remove this artwork from the shipment? Its current dates and its own quotes will be kept.')) return
-              void run(() => send(`/api/transports/${leaderId}/group`, 'DELETE', { member_id: transport.id }))
-            }}>Remove from shipment</button>
-          </>
-        )}
-      </div>
-      {history && (
-        <ul className="space-y-1 text-sm">
-          {history.length === 0 && <li>No location history.</li>}
-          {history.map((row) => (
-            <li key={row.id}>{formatDate(row.started_at)} — {contactLabel(row.contact)}
-              {row.address ? ` (${addressLabel(row.address)})` : ''}</li>
-          ))}
-        </ul>
+        </div>
       )}
     </div>
   )
@@ -778,7 +743,7 @@ function QuoteRow({
   const set = (key: keyof typeof draft, value: string) =>
     setDraft((prev) => ({ ...prev, [key]: value }))
 
-  const input = 'rounded border bg-white px-3 py-2'
+  const input = 'h-[38px] rounded border border-black bg-white px-3 py-2'
   const label = 'flex flex-col gap-1 text-sm font-medium'
 
   return (
@@ -794,12 +759,12 @@ function QuoteRow({
       )}
       <label className={label}>
         Quote requested
-        <input type="date" className={input} disabled={!canEdit} value={draft.requested_date}
+        <input type="date" className={`${input} w-36`} disabled={!canEdit} value={draft.requested_date}
           onChange={(event) => set('requested_date', event.target.value)} />
       </label>
       <label className={label}>
         Quote date
-        <input type="date" className={input} disabled={!canEdit} value={draft.quote_date}
+        <input type="date" className={`${input} w-36`} disabled={!canEdit} value={draft.quote_date}
           onChange={(event) => set('quote_date', event.target.value)} />
       </label>
       {canEdit ? (
@@ -809,6 +774,8 @@ function QuoteRow({
           onChangeId={(id) => set('carrier_contact_id', id)}
           options={contactOptions}
           allLabel="Clear"
+          className="!w-[180px] !min-w-0 !flex-[0_1_180px]"
+          {...CONTACT_FIELD_STYLES}
         />
       ) : (
         <div className={label}>
@@ -833,12 +800,12 @@ function QuoteRow({
       </label>
       <label className={label}>
         Submitted to buyer
-        <input type="date" className={input} disabled={!canEdit} value={draft.submitted_to_buyer_date}
+        <input type="date" className={`${input} w-36`} disabled={!canEdit} value={draft.submitted_to_buyer_date}
           onChange={(event) => set('submitted_to_buyer_date', event.target.value)} />
       </label>
       <label className={label}>
         Accepted on
-        <input type="date" className={input} disabled={!canEdit} value={draft.accepted_date}
+        <input type="date" className={`${input} w-36`} disabled={!canEdit} value={draft.accepted_date}
           onChange={(event) => set('accepted_date', event.target.value)} />
       </label>
       {canEdit && (
@@ -880,8 +847,10 @@ function QuoteRow({
             </button>
           )}
           <button
-            className="edit-button action-save"
+            className="edit-button action-save action-icon-only"
             type="button"
+            aria-label="Save quote"
+            title="Save quote"
             onClick={() =>
               void run(async () => {
                 const changes = {
@@ -904,20 +873,18 @@ function QuoteRow({
                 setQuoteFile(undefined)
               })
             }
-          >
-            Save
-          </button>
+          />
           <button
-            className="edit-button action-delete"
+            className="edit-button action-delete action-icon-only"
             type="button"
+            aria-label="Delete quote"
+            title="Delete quote"
             onClick={() =>
               void run(() =>
                 send(`/api/transports/${quote.transport_id}/quotes/${quote.id}`, 'DELETE')
               )
             }
-          >
-            Delete
-          </button>
+          />
         </>
       )}
     </div>

@@ -3,7 +3,62 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-04
+## Latest deployment: 2026-12-08
+
+- Deployed source: the uncommitted `main` worktree based on `74aaf4c`, including
+  latest-value prefilling and thousands separators, as-of valuation/insurance
+  comparisons with five reference dates and an automatic latest-date default,
+  the shared French report subtitle, report/Excel improvements, and shipment
+  consolidation, packing and presentation refinements.
+- Active Manager path: `/artmuse-staging-20261208-P6FFYL`.
+- Active SSH path: `/srv/customer/artmuse-staging-20261208-P6FFYL`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261204-dHg5JC`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261208-KlKvQO/active-release.tar`.
+  Archive readability and all five required entries were checked. The private
+  local copy and the company share copy both matched server SHA256
+  `6850000e4790da6db72e60ac93deb58012e153498518307b179e3e760e5607f2`.
+  The share retains the 2026-12-04 and 2026-12-08 backups.
+- Source archive: `artmuse-source-20261208.zip`, 537 files, 4,880,542 bytes,
+  with matching local and uploaded SHA256
+  `ff395d4410215ae3535c9e1822d078f07df413c20372ad1005ce17b841f1acdf`.
+  The ZIP is retained in the release directory. It excludes environment files,
+  dependencies and build output. Its generated `next-env.d.ts` uses the
+  committed base version; the unrelated local generated change is preserved
+  outside the release commit. Post-deployment documentation is not in the ZIP.
+- The operator performed the Manager, SSH and SFTP steps with guidance after
+  graphical command delivery proved unreliable. The copied environment file
+  was verified as mode `600`; the isolated candidate retained
+  `workerThreads: true`, `webpackBuildWorker: false` and `cpus: 1`.
+- Isolated Builder installation and compilation reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `CANDIDATE_BUILD_CHECK_OK`; `n2words` was present and
+  BUILD_ID was `dReRH2aYHfnzdOSOggwI-`. Automatic reinstallation was **No**,
+  wrappers ended with `exit 1`, and `umask 077` preceded log redirection.
+  Installation reported dependency deprecation warnings; the build log had
+  no warning/error matches. Logs are at
+  `/srv/customer/artmuse-staging-20261208-P6FFYL-install.log` and
+  `/srv/customer/artmuse-staging-20261208-P6FFYL-build.log`.
+- Per standing instruction, no candidate smoke test on port 3001 was run.
+  The operator confirmed review and saving of the English Updates section,
+  reported Last updated as `12/08/2026`, and verified non-admin read-only access.
+- With explicit operator approval, the build command was restored to `true`,
+  the execution path was switched and the application was restarted once.
+  Node 20, `node server.js` and port 3000 were retained; startup was reported
+  ready. Independent HTTPS checks returned 200 for `/login`, the exact new
+  build's JavaScript manifest and two correctly typed CSS/JavaScript assets.
+  The operator confirmed sign-in, lists, filters, factsheets, images,
+  navigation, Valuations/reports and Shipments with no issues.
+- Release checks: 118 test files / 1202 tests passed, TypeScript passed and
+  ESLint reported 0 errors / 137 warnings. Shipment migration
+  `20261208153000_update_shipment_grouping_and_packing.sql` was applied
+  separately before deployment; restoring the previous release does not
+  revert database changes.
+
+This directory is active production. Never reinstall dependencies or rebuild
+there. Preserve the previous release and backup for rollback.
+
+## Previous deployment: 2026-12-04
 
 - Deployed source: the uncommitted `main` worktree based on `3b0cff6`, including
   commission schedules, valuation and Excel improvements, shipment grouping,
@@ -41,8 +96,8 @@ through the Manager Builder, followed by a site execution-path switch.
   separately before deployment; restoring the previous release does not revert
   database changes.
 
-This directory is active production. Never reinstall dependencies or rebuild
-there. Preserve the previous release and backup for rollback.
+This directory was replaced as production by the 2026-12-08 release above.
+It is retained as the rollback target; do not reinstall or rebuild in it.
 
 ## Previous deployment: 2026-12-01
 

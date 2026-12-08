@@ -11,6 +11,12 @@ import { formatDisplayDate } from '@/lib/displayDate'
 
 const CURRENCIES = ['CHF', 'EUR', 'USD', 'GBP', 'HKD'] as const
 
+const amountDisplayFormat = new Intl.NumberFormat('fr-CH', { maximumFractionDigits: 2 })
+
+function formatAmountInput(amount: number) {
+  return amountDisplayFormat.format(amount)
+}
+
 type Contact = {
   id: string
   company_name: string | null
@@ -200,9 +206,10 @@ export default function ValuationsEntryPage() {
     if (draft) return draft
 
     const existing = existingValuation(artworkId, expertId)
+    const latest = latestValuations.get(`${artworkId}:${expertId}`)
     return {
-      amount: existing ? String(existing.amount) : '',
-      currency: existing?.currency ?? 'EUR',
+      amount: existing ? formatAmountInput(existing.amount) : latest ? formatAmountInput(latest.amount) : '',
+      currency: existing?.currency ?? latest?.currency ?? 'EUR',
       notes: existing?.notes ?? '',
     }
   }
@@ -240,9 +247,10 @@ export default function ValuationsEntryPage() {
     if (draft) return draft
 
     const existing = existingInsurance(artworkId)
+    const latest = latestInsurance(artworkId)
     return {
-      amount: existing ? String(existing.amount) : '',
-      currency: existing?.currency ?? latestInsurance(artworkId)?.currency ?? 'EUR',
+      amount: existing ? formatAmountInput(existing.amount) : latest ? formatAmountInput(latest.amount) : '',
+      currency: existing?.currency ?? latest?.currency ?? 'EUR',
     }
   }
 
@@ -263,7 +271,9 @@ export default function ValuationsEntryPage() {
     let hasInvalidAmount = false
 
     function parseAmount(raw: string) {
-      const amount = Number(raw.replace(/'/g, '').replace(',', '.'))
+      // Strip thousands separators (apostrophes and spaces, including the
+      // U+2019/U+202F characters produced by fr-CH formatting).
+      const amount = Number(raw.replace(/[\s'’]/g, '').replace(',', '.'))
       return Number.isFinite(amount) && amount >= 0 ? amount : null
     }
 

@@ -76,7 +76,7 @@ export default function ShipmentSummaryPage() {
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b">
-                {['Buyer', 'Artist', 'Title, year', 'Current location', 'Destination', 'Status', 'Transport instructions', 'Transport date', 'Arrival at destination'].map((heading) => (
+                {['Buyer', 'Artist', 'Title, year', 'Current location', 'Destination', 'Status', 'Shipment instructions', 'Shipment date', 'Arrival at destination'].map((heading) => (
                   <th key={heading} scope="col" className="p-3 align-top">{heading}</th>
                 ))}
               </tr>
@@ -97,7 +97,7 @@ export default function ShipmentSummaryPage() {
                       {group.consolidated && <p className="text-gray-600">Consolidated shipment</p>}
                     </td>
                     <td className="p-3 align-top">{placeLabel(artwork?.location, artwork?.location_address)}</td>
-                    <td className="p-3 align-top">{placeLabel(transport.destination ?? artwork?.artwork_destination, transport.destination_address ?? artwork?.artwork_destination_address)}</td>
+                    <td className="p-3 align-top font-bold">{placeLabel(transport.destination ?? artwork?.artwork_destination, transport.destination_address ?? artwork?.artwork_destination_address)}</td>
                     <td className="p-3 align-top">{group.status}</td>
                     <td className="p-3 align-top">{formatShipmentDate(group.shared.instruction_date)}</td>
                     <td className="p-3 align-top">{formatShipmentDate(group.shared.transport_date)}</td>

@@ -23,7 +23,18 @@ describe('transport input parsing', () => {
       is_framed: true, framed_dimensions: '100 x 70 cm',
     })
     expect(parseTransportInput({ has_crate: 'true' }, false)).toBeNull()
-    expect(parseTransportInput({ is_framed: null }, false)).toBeNull()
+    expect(parseTransportInput({ is_framed: 0 }, false)).toBeNull()
+  })
+
+  it('accepts and preserves unknown packing states when creating or updating', () => {
+    expect(parseTransportInput({
+      artwork_id: 'a1', has_crate: null, is_framed: null,
+    }, true)).toEqual({ artwork_id: 'a1', has_crate: null, is_framed: null })
+    expect(parseTransportInput({
+      has_crate: null, is_framed: null, crate_dimensions: '120 x 80 cm',
+    }, false)).toEqual({
+      has_crate: null, is_framed: null, crate_dimensions: '120 x 80 cm',
+    })
   })
 
   it('validates quote amount and currency', () => {

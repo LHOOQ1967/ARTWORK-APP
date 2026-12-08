@@ -44,6 +44,38 @@ const data: ValuationHistoryExport = {
 }
 
 describe('valuation history Excel export', () => {
+  it('uses comparison dates for headers while preserving actual and undated source dates in valuation records', async () => {
+    const workbook = await buildValuationHistoryWorkbook({
+      ...data,
+      columns: [
+        { date: '2026-12-31', expert: 'Blondeau & Cie' },
+        { date: '2026-12-31', expert: 'Insurance value', kind: 'insurance' },
+        { date: '', expert: 'Insurance value', kind: 'insurance' },
+      ],
+      showInsurance: true,
+      rows: [{
+        ...data.rows[0], imageUrl: null,
+        valuations: [
+          { valuation_date: '2026-10-16', amount: 1200, currency: 'EUR' },
+          { valuation_date: '2026-09-01', amount: 200, currency: 'CHF' },
+          { valuation_date: '', amount: 300, currency: 'CHF' },
+        ],
+      }],
+      totals: [[['EUR', 1200]], [['CHF', 200]], [['CHF', 300]]],
+    })
+    const history = workbook.getWorksheet('Valuation history')!
+    const records = workbook.getWorksheet('Valuation records')!
+    expect(history.getCell('F3').value).toEqual(new Date('2026-12-31T00:00:00Z'))
+    expect(history.getCell('G3').value).toEqual(new Date('2026-12-31T00:00:00Z'))
+    expect(history.getCell('H3').value).toBe('Undated')
+    expect(records.getCell('D2').value).toEqual(new Date('2026-10-16T00:00:00Z'))
+    expect(records.getCell('D3').value).toEqual(new Date('2026-09-01T00:00:00Z'))
+    expect(records.getCell('D4').value).toBe('')
+    expect(history.getCell('F5').value).toBe(1200)
+    expect(history.getCell('G5').value).toBe(200)
+    expect(history.getCell('H5').value).toBe(300)
+  })
+
   it('creates a workbook with embedded images, displayed totals and numeric valuation records', async () => {
     const loadImage = vi.fn().mockResolvedValue(image)
     const workbook = await buildValuationHistoryWorkbook(data, loadImage)
@@ -76,6 +108,13 @@ describe('valuation history Excel export', () => {
     expect(workbook.getWorksheet('Valuation history')!.getCell('A2').font.size).toBe(14.3)
     expect(history.getRow(1).height).toBe(40)
     expect(history.getRow(2).height).toBe(40)
+    for (const index of [6, 7]) {
+      expect(history.getRow(index).height).toBe(history.properties.defaultRowHeight * 2)
+      for (let column = 1; column <= 9; column++) {
+        expect(history.getRow(index).getCell(column).alignment.vertical).toBe('middle')
+      }
+    }
+    expect(history.getRow(8).height).toBe(history.properties.defaultRowHeight * 2)
     expect(history.getCell('A9').value).toBe('Report disclaimer')
     expect(history.headerFooter.oddFooter).toBe('&R&9&P/&N')
     expect(records.headerFooter.oddFooter).toBe('&R&9&P/&N')
@@ -142,12 +181,12 @@ describe('valuation history Excel export', () => {
     expect(history.pageSetup.orientation).toBe('landscape')
   })
 
-  it('displays zero valuations as reference while retaining numeric values', async () => {
+  it.each(['CHF', null])('displays zero valuations as reference while retaining numeric values with insurance currency %s', async insuranceCurrency => {
     const workbook = await buildValuationHistoryWorkbook({
       ...data,
       showInsurance: true,
       rows: [{
-        ...data.rows[0], imageUrl: null, insuranceValue: 0, insuranceCurrency: 'CHF',
+        ...data.rows[0], imageUrl: null, insuranceValue: 0, insuranceCurrency,
         valuations: [{ valuation_date: '2026-10-16', amount: 0, currency: 'EUR' }, null, null, null],
       }],
     })
@@ -158,6 +197,48 @@ describe('valuation history Excel export', () => {
     expect(spreadsheet.Sheets['Valuation history'].G5.v).toBe('For reference')
     expect(spreadsheet.Sheets['Valuation records'].E2).toMatchObject({ t: 'n', v: 0, w: 'For reference' })
     expect(workbook.getWorksheet('Valuation records')!.rowCount).toBe(2)
+  })
+
+  it('exports dated insurance comparisons and undated legacy values without appending a current snapshot column', async () => {
+    const workbook = await buildValuationHistoryWorkbook({
+      ...data,
+      showInsurance: true,
+      columns: [
+        { date: '2026-10-16', expert: 'Blondeau & Cie' },
+        { date: '2026-10-16', expert: 'Insurance value', kind: 'insurance' },
+        { date: '2025-01-01', expert: 'Insurance value', kind: 'insurance' },
+        { date: '', expert: 'Insurance value', kind: 'insurance' },
+      ],
+      rows: [
+        {
+          ...data.rows[0], imageUrl: null, insuranceValue: 9999, insuranceCurrency: 'CHF',
+          valuations: [
+            { valuation_date: '2026-10-16', amount: 1200, currency: 'EUR' },
+            { valuation_date: '2026-10-16', amount: 500, currency: 'CHF' },
+            { valuation_date: '2025-01-01', amount: 0, currency: 'CHF' },
+            { valuation_date: '', amount: 0, currency: null },
+          ],
+        },
+        { ...data.rows[0], imageUrl: null, valuations: [null, null, null, null] },
+      ],
+      totals: [[['EUR', 1200]], [['CHF', 500]], [['CHF', 0]], []],
+    })
+    const sheet = workbook.getWorksheet('Valuation history')!
+    expect(sheet.columnCount).toBe(9)
+    expect(sheet.getCell('F3').value).toEqual(new Date('2026-10-16T00:00:00Z'))
+    expect(sheet.getCell('G3').master.address).toBe('F3')
+    expect(sheet.getCell('H3').value).toEqual(new Date('2025-01-01T00:00:00Z'))
+    expect(sheet.getCell('I3').value).toBe('Undated')
+    for (const address of ['G4', 'H4', 'I4']) expect(sheet.getCell(address).value).toBe('Insurance value')
+    expect(workbook.getWorksheet('Valuation records')!.getCell('D5').value).toBe('')
+    const sheets = XLSX.read(await workbook.xlsx.writeBuffer(), { type: 'buffer' }).Sheets
+    expect(sheets['Valuation history'].G5).toMatchObject({ t: 'n', v: 500, w: 'CHF 500' })
+    expect(sheets['Valuation history'].H5).toMatchObject({ t: 'n', v: 0, w: 'For reference' })
+    expect(sheets['Valuation history'].I5).toMatchObject({ t: 'n', v: 0, w: 'For reference' })
+    expect(sheets['Valuation history'].G6.v).toBe('For reference')
+    expect(sheets['Valuation history'].G8).toMatchObject({ t: 'n', v: 500, w: 'CHF 500' })
+    expect(sheets['Valuation history'].H8).toMatchObject({ t: 'n', v: 0, w: 'CHF 0' })
+    expect(sheets['Valuation records'].E5).toMatchObject({ t: 'n', v: 0, w: 'For reference' })
   })
 
   it('rounds valuation displays without rounding numeric values or acquisition costs', async () => {

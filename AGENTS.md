@@ -11,3 +11,8 @@ user-facing text, including menus, headings, subtitles, labels, buttons,
 tooltips, notifications, validation messages, and generated report labels.
 Preserve user-entered content and proper names in their original language.
 Conversation replies may follow the user's language.
+
+Exception: In Valuations history, the "Report subtitle" field may use a
+shared French default template with a French-formatted valuation date.
+This exception applies only to the report subtitle content. Its interface
+label and all other application text remain subject to the English-only rule.

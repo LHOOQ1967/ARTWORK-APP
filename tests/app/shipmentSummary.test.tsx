@@ -59,6 +59,7 @@ describe('shipment summary', () => {
     expect(first.textContent).toContain('First work, 2019/2020')
     expect(first.textContent).toContain('Storage — 1 Main Street, Geneva')
     expect(first.textContent).toContain('Gallery — Paris')
+    expect(first.cells[4].classList.contains('font-bold')).toBe(true)
     expect(first.textContent).toContain('Quote accepted')
     expect(second.textContent).toContain('Quote accepted')
     expect(first.textContent).toContain('Consolidated shipment')
@@ -69,6 +70,9 @@ describe('shipment summary', () => {
     expect(alone.cells[7].textContent).not.toBe('—')
     expect(alone.cells[8].textContent).toBe('—')
     expect(container.querySelector('a[href="/transports"]')).not.toBeNull()
+    const headings = Array.from(container.querySelectorAll('th'), th => th.textContent)
+    expect(headings).toContain('Shipment instructions')
+    expect(headings).toContain('Shipment date')
   })
 
   it('filters artworks without revealing the primary and uses the visible member’s shared dates', async () => {

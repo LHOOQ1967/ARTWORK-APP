@@ -35,9 +35,9 @@ export type Transport = {
   arrival_date: string | null
   notes: string | null
   final_invoice_pdf_url: string | null
-  has_crate: boolean
+  has_crate: boolean | null
   crate_dimensions: string | null
-  is_framed: boolean
+  is_framed: boolean | null
   framed_dimensions: string | null
   image_url: string | null
   artwork: {

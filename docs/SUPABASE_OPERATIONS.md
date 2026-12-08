@@ -36,6 +36,59 @@ application; migration history, columns, triggers and function grants were
 verified, and a dry run showed no pending migrations. The application was
 deployed to Infomaniak on 2026-12-04.
 
+`20261208153000_update_shipment_grouping_and_packing.sql` removes the
+same-destination requirement for consolidation. Each artwork keeps its own
+destination contact and address, including when the primary destination or
+shared dates change; arrival updates each artwork to its own destination.
+Dates, instructions, and quote-acceptance rules remain shared.
+
+This migration also makes the Crate and Framed artwork flags nullable:
+`true` = Yes (native checkmark), `false` = No (x), `null` = Unknown (?).
+Existing Yes/No values are preserved; new shipments default to Unknown.
+Packing boxes retain their 21px size, with the same native green checkmark
+as the filters for Yes and no separate gray Unknown state.
+The consolidation selector is labelled Add an artwork / Select an artwork.
+Status filters use the same small native green checkboxes
+as the Active artwork filters. Valuation history display and date filters
+use the same green accent (#006b42).
+Status filter labels inherit the same font size as Buyer.
+The dimension fields show No for x and Unknown for ?. Dimensions remain
+stored separately and become editable again when Yes is selected.
+Shipment cards have 4px outer borders; nested consolidated artwork cards
+retain their 1px borders. Location history controls are not shown on the
+Shipments page; the underlying history is retained.
+Consolidated artwork cards have icon-only save/remove actions at the top
+right and no Notes field. Saving packing details leaves existing notes
+unchanged.
+Shipment and quote Save/Delete actions are icon-only, with accessible labels
+and tooltips. Instructions given to and Carrier use the same compact field
+format as their neighboring dates. Date labels are Shipment instructions
+and Shipment date, including in the shipment summary.
+Instructions given to is 240px wide. Destination labels use normal weight;
+only the destination contact and address are bold.
+Carrier is 180px wide. Beside Quotes, the current-location and destination
+cities are displayed directly beside the title in normal weight, without
+Current location or Destination labels. Consolidated shipments list the
+distinct cities of visible artworks only; missing cities appear as a dash.
+The migration was applied to the linked production project on 2026-12-08
+with operator approval using `supabase db push --remote --skip-vault`.
+Only this migration was pending; Vault secrets were not changed.
+The rollback-only `tests\db\transport-groups.sql` passed in production,
+covering mixed destinations and addresses, arrival locations, unknown
+packing flags, and existing quote and role rules. Test records were rolled
+back. Migration history, nullable defaults, function fingerprints, the
+shared-date trigger, and function grants were verified; existing shipment
+counts and Yes/No values were unchanged. A final dry run found no pending
+migrations.
+The application changes were deployed to Infomaniak on 2026-12-08 in the
+isolated release `/artmuse-staging-20261208-P6FFYL`. Production Shipments and
+Valuations were verified after the switch; see `INFOMANIAK_DEPLOYMENT.md`.
+Restoring the previous application release does not reverse this migration.
+
+Before application, the migration and regression test were also verified
+locally with PGlite, the shipment migrations, and a minimal Supabase schema
+fixture.
+
 ### Commission schedules
 
 `20261202194500_add_recipient_commissions.sql` adds schedules, artwork
