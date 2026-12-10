@@ -914,11 +914,14 @@ it('exports the filtered artworks, visible valuations and corresponding totals',
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ artworks, contacts: experts, valuations }))
   mocks.buildExport.mockResolvedValue({ xlsx: { writeBuffer: async () => new Uint8Array([1, 2]) } })
   const objectUrl = vi.fn().mockReturnValue('blob:export')
+  const revokeObjectUrl = vi.fn()
   vi.stubGlobal('URL', Object.assign(class extends URL {}, {
     createObjectURL: objectUrl,
-    revokeObjectURL: vi.fn(),
+    revokeObjectURL: revokeObjectUrl,
   }))
-  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.isConnected).toBe(true)
+  })
   await renderRecordedHistory()
   await select('Buyer', 'buyer-b')
   await setAllValuations(false)
@@ -936,8 +939,14 @@ it('exports the filtered artworks, visible valuations and corresponding totals',
   expect(exported.totals).toEqual([[['EUR', 30]]])
   expect(exported.acquisitionTotal).toBe(50)
   expect(objectUrl).toHaveBeenCalledOnce()
+  expect(revokeObjectUrl).not.toHaveBeenCalled()
+  expect(container.querySelector<HTMLAnchorElement>('[role="status"] a')).toMatchObject({
+    href: 'blob:export',
+    download: 'valuation-history.xlsx',
+    textContent: 'download the file',
+  })
   expect(container.querySelector('[role="status"]')?.textContent)
-    .toBe('Excel file prepared. Your download has been requested.')
+    .toContain('Excel file prepared. If the download did not start, download the file.')
   click.mockRestore()
 })
 
@@ -960,7 +969,7 @@ it('shows export progress and clears the success message if the next export fail
     expect(container.querySelector('.no-print[role="status"]')?.textContent).toBe('Preparing Excel export...')
     await act(async () => completeExport({ xlsx: { writeBuffer: async () => new Uint8Array([1, 2]) } }))
     expect(container.querySelector('.no-print[role="status"]')?.textContent)
-      .toBe('Excel file prepared. Your download has been requested.')
+      .toContain('Excel file prepared. If the download did not start, download the file.')
     await act(async () => exportButton.click())
     expect(container.querySelector('.no-print[role="status"]')).toBeNull()
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('Export failed')

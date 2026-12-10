@@ -211,6 +211,7 @@ export default function ValuationsHistoryPage() {
   const [error, setError] = useState('')
   const [exportError, setExportError] = useState('')
   const [exportReady, setExportReady] = useState(false)
+  const [exportDownloadUrl, setExportDownloadUrl] = useState('')
   const [subtitleOverride, setSubtitleOverride] = useState<string | null>(null)
   const [reportDraft, setReportDraft] = useState<{
     key: string
@@ -220,6 +221,11 @@ export default function ValuationsHistoryPage() {
   const [reportStorageError, setReportStorageError] = useState('')
   const reportTextOverride = reportDraft?.key === reportStorageKey ? reportDraft?.text ?? null : null
   const reportAmountAtEdit = reportDraft?.key === reportStorageKey ? reportDraft?.amount ?? null : null
+
+  useEffect(() => {
+    if (!exportDownloadUrl) return
+    return () => URL.revokeObjectURL(exportDownloadUrl)
+  }, [exportDownloadUrl])
 
   useEffect(() => {
     if (!reportStorageKey) return
@@ -576,6 +582,7 @@ export default function ValuationsHistoryPage() {
   async function exportExcel() {
     setExportError('')
     setExportReady(false)
+    setExportDownloadUrl('')
     setExporting(true)
     try {
       const { buildValuationHistoryWorkbook } = await import('@/lib/valuationHistoryExcel')
@@ -613,13 +620,16 @@ export default function ValuationsHistoryPage() {
       const url = URL.createObjectURL(new Blob([new Uint8Array(buffer)], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       }))
+      setExportDownloadUrl(url)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'valuation-history.xlsx'
+      link.style.display = 'none'
+      document.body.append(link)
       try {
-        const link = document.createElement('a')
-        link.href = url
-        link.download = 'valuation-history.xlsx'
         link.click()
       } finally {
-        URL.revokeObjectURL(url)
+        link.remove()
       }
       setExportReady(true)
     } catch (cause) {
@@ -962,7 +972,9 @@ export default function ValuationsHistoryPage() {
 
       {error && <p className="rounded border border-red-300 bg-red-50 p-3 text-red-800">{error}</p>}
       {exporting && <p className="no-print text-sm text-gray-600" role="status">Preparing Excel export...</p>}
-      {exportReady && <p className="no-print text-sm text-green-700" role="status">Excel file prepared. Your download has been requested.</p>}
+      {exportReady && <p className="no-print text-sm text-green-700" role="status">
+        Excel file prepared. If the download did not start, <a className="underline" href={exportDownloadUrl} download="valuation-history.xlsx">download the file</a>.
+      </p>}
       {exportError && <p role="alert" className="no-print rounded border border-red-300 bg-red-50 p-3 text-red-800">{exportError}</p>}
       {loading ? (
         <p className="text-sm text-gray-500">Chargement…</p>
