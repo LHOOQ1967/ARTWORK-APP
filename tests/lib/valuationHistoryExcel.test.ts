@@ -44,6 +44,19 @@ const data: ValuationHistoryExport = {
 }
 
 describe('valuation history Excel export', () => {
+  it('marks dates before acquisition without exporting a valuation record', async () => {
+    const workbook = await buildValuationHistoryWorkbook({
+      ...data,
+      rows: [{ ...data.rows[0], imageUrl: null, valuations: [data.rows[0].valuations[0], null, null, null],
+        notAcquired: [false, false, true, true] }],
+    })
+    const history = workbook.getWorksheet('Valuation history')!
+    expect(history.getCell('G5').value).toBe('For reference')
+    expect(history.getCell('H5').value).toBe('Not acquired')
+    expect(history.getCell('I5').value).toBe('Not acquired')
+    expect(workbook.getWorksheet('Valuation records')!.rowCount).toBe(2)
+  })
+
   it('uses comparison dates for headers while preserving actual and undated source dates in valuation records', async () => {
     const workbook = await buildValuationHistoryWorkbook({
       ...data,

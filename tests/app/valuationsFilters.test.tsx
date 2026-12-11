@@ -1121,6 +1121,76 @@ it('compares values as of arbitrary dates consistently in screen, print and Exce
   }
 })
 
+it('excludes artworks before acquisition for each comparison date across screen, print and Excel', async () => {
+  const scopedArtworks = [
+    { ...artworks[0], date_acquisition: '2024-12-31' },
+    { ...artworks[1], date_acquisition: '2025-06-01' },
+    { ...artworks[2], date_acquisition: null },
+    { ...artworks[2], id: 'work-d', title: 'Work D', date_acquisition: '2026-01-01' },
+  ]
+  const valuations = scopedArtworks.map((artwork, index) => ({
+    id: `valuation-${artwork.id}`, artwork_id: artwork.id, expert_contact_id: 'blondeau',
+    valuation_date: '2024-01-01', amount: (index + 1) * 10, currency: 'EUR',
+  }))
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+    artworks: scopedArtworks,
+    contacts: [{ id: 'blondeau', company_name: 'Blondeau & Cie', first_name: null, last_name: null }],
+    valuations,
+    insuranceValues: valuations.map(value => ({
+      artwork_id: value.artwork_id, insurance_date: value.valuation_date, amount: value.amount * 10, currency: 'CHF',
+    })),
+  }))
+  mocks.buildExport.mockReset().mockResolvedValue({ xlsx: { writeBuffer: async () => new Uint8Array([1]) } })
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+    createObjectURL: vi.fn().mockReturnValue('blob:history'),
+    revokeObjectURL: vi.fn(),
+  }))
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    await act(async () => root.render(<HistoryPage />))
+    await setHistoryCheckbox('Show insurance value', true)
+    await setComparisonDate(0, '2025-12-31')
+    await setComparisonDate(1, '2024-12-31')
+    const body = historyTable().querySelector('tbody')!
+    expect(body.textContent).toContain('Work A')
+    expect(body.textContent).toContain('Work B')
+    expect(body.textContent).toContain('Work C')
+    expect(body.textContent).not.toContain('Work D')
+    const workB = Array.from(body.querySelectorAll('tr')).find(row => row.textContent?.includes('Work B'))!
+    expect(Array.from(workB.querySelectorAll('td.valuation-amount')).slice(1).map(cell => cell.textContent))
+      .toEqual(['EUR 20', 'CHF 200', 'Not acquired', 'Not acquired'])
+    expect(Array.from(historyTable().querySelectorAll('tfoot td')).slice(2).map(cell => cell.textContent))
+      .toEqual(['EUR 60', 'CHF 600', 'EUR 40', 'CHF 400'])
+    const printPages = Array.from(container.querySelectorAll('.valuations-history-print-page'))
+    const earlyPage = printPages.find(page => page.querySelector('thead')?.textContent?.includes(formatDisplayDate('2024-12-31')))!
+    expect(earlyPage.querySelector('tbody')?.textContent).toContain('Work A')
+    expect(earlyPage.querySelector('tbody')?.textContent).toContain('Work C')
+    expect(earlyPage.querySelector('tbody')?.textContent).not.toContain('Work B')
+    expect(earlyPage.querySelector('tfoot')?.textContent).toContain('EUR 40')
+
+    await act(async () => Array.from(container.querySelectorAll('button'))
+      .find(button => button.textContent === 'Export to Excel')!.click())
+    const exported = mocks.buildExport.mock.calls.at(-1)![0]
+    expect(exported.rows.map((row: { description: string }) => row.description)).toEqual(['Work A', 'Work B', 'Work C'])
+    expect(exported.rows[1].notAcquired).toEqual([false, false, true, true])
+    expect(exported.rows[1].valuations.slice(2)).toEqual([null, null])
+    expect(exported.totals).toEqual([[['EUR', 60]], [['CHF', 600]], [['EUR', 40]], [['CHF', 400]]])
+
+    await setComparisonDate(0, '')
+    expect(historyTable().querySelector('tbody')?.textContent).toContain('Work A')
+    expect(historyTable().querySelector('tbody')?.textContent).toContain('Work C')
+    expect(historyTable().querySelector('tbody')?.textContent).not.toContain('Work B')
+    expect(historyTable().querySelector('tbody')?.textContent).not.toContain('Work D')
+    await setComparisonDate(1, '')
+    expect(historyTable().querySelector('tbody')?.textContent).toContain('Work D')
+
+    await setHistoryCheckbox('All dates', true)
+    expect(historyTable().querySelector('tbody')?.textContent).toContain('Work D')
+  } finally {
+    click.mockRestore()
+  }
+})
+
 it('selects the last value on or before each cutoff per artwork and expert and keeps undated insurance separate', async () => {
   const experts = [
     { id: 'blondeau', company_name: 'Blondeau & Cie', first_name: null, last_name: null },

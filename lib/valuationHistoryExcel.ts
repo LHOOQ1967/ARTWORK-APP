@@ -34,6 +34,7 @@ export type ValuationHistoryExport = {
     insuranceValue: number | null
     insuranceCurrency: string | null
     valuations: (ExportValuation | null)[]
+    notAcquired?: boolean[]
   }[]
   totals: [string, number][][]
 }
@@ -216,8 +217,9 @@ export async function buildValuationHistoryWorkbook(
     values.push(artwork.artist, artwork.description)
     if (locationColumn) values.push(artwork.location)
     if (data.showAcquisitionCost) values.push(artwork.acquisitionCost ?? '')
-    for (const valuation of artwork.valuations) {
-      if (valuation) values.push(valuation.currency || valuation.amount === 0 ? valuation.amount : '—')
+    for (const [index, valuation] of artwork.valuations.entries()) {
+      if (artwork.notAcquired?.[index]) values.push('Not acquired')
+      else if (valuation) values.push(valuation.currency || valuation.amount === 0 ? valuation.amount : '—')
       else values.push('For reference')
     }
     if (insuranceColumn) values.push(artwork.insuranceValue ?? 'For reference')
