@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as XLSX from "xlsx-js-style";
+import ExcelJS from "exceljs";
 import InventoryPage from "@/app/(protected)/inventory/page";
 import { formatDisplayDate } from "@/lib/displayDate";
 
@@ -126,5 +127,16 @@ describe("USD inventory surfaces", () => {
     expect(sheet.Q4.z).toBe("m/d/yy");
     expect(XLSX.utils.sheet_to_json(sheet, { header: 1 })[2])
       .not.toContain("Frais (EUR)");
+  });
+
+  it("writes the requested print margins in the inventory export", async () => {
+    findExport(InventoryPage())?.();
+    const workbook = mocks.writeFile.mock.calls[0][0] as XLSX.WorkBook;
+    const restored = new ExcelJS.Workbook();
+    await restored.xlsx.load(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }));
+    expect(restored.getWorksheet("Inventaire")!.pageSetup.margins).toEqual({
+      top: 2 / 2.54, bottom: 1 / 2.54, left: 1.5 / 2.54, right: 1 / 2.54,
+      header: 0.5 / 2.54, footer: 0.5 / 2.54,
+    });
   });
 });

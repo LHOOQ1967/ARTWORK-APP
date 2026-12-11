@@ -253,8 +253,8 @@ export default function ArtistViewPage() {
         <Link className="edit-button" href="/artists">Back</Link>
         {canEdit ? (
           <>
-            <button className="edit-button" type="button" onClick={() => void saveArtist()} disabled={saving || sessionLoading}>{saving ? 'Saving…' : 'Save'}</button>
-            <button className="edit-button edit-button-danger" type="button" onClick={() => void removeArtist()} disabled={saving || sessionLoading}>Delete</button>
+            <button className="edit-button action-save" type="button" onClick={() => void saveArtist()} disabled={saving || sessionLoading}>{saving ? 'Saving…' : 'Save'}</button>
+            <button className="edit-button edit-button-danger action-delete" type="button" onClick={() => void removeArtist()} disabled={saving || sessionLoading}>Delete</button>
           </>
         ) : (
           <></>

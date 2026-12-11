@@ -24,6 +24,93 @@ controle en defense supplementaire; RLS reste obligatoire.
 
 ## Schema applicatif
 
+### Shipment grouping
+
+`20261204171000_add_transport_packing_details.sql` and
+`20261204172000_group_artwork_transports.sql` were applied to the linked
+production project on 2026-12-04 with operator approval, without Vault changes.
+The second migration keeps one transport per artwork, groups only undelivered
+shipments with the same known destination, and synchronizes delivery dates.
+The rollback-only `tests\db\transport-groups.sql` passed before and after
+application; migration history, columns, triggers and function grants were
+verified, and a dry run showed no pending migrations. The application was
+deployed to Infomaniak on 2026-12-04.
+
+`20261208153000_update_shipment_grouping_and_packing.sql` removes the
+same-destination requirement for consolidation. Each artwork keeps its own
+destination contact and address, including when the primary destination or
+shared dates change; arrival updates each artwork to its own destination.
+Dates, instructions, and quote-acceptance rules remain shared.
+
+This migration also makes the Crate and Framed artwork flags nullable:
+`true` = Yes (native checkmark), `false` = No (x), `null` = Unknown (?).
+Existing Yes/No values are preserved; new shipments default to Unknown.
+Packing boxes retain their 21px size, with the same native green checkmark
+as the filters for Yes and no separate gray Unknown state.
+The consolidation selector is labelled Add an artwork / Select an artwork.
+Status filters use the same small native green checkboxes
+as the Active artwork filters. Valuation history display and date filters
+use the same green accent (#006b42).
+Status filter labels inherit the same font size as Buyer.
+The dimension fields show No for x and Unknown for ?. Dimensions remain
+stored separately and become editable again when Yes is selected.
+Shipment cards have 4px outer borders; nested consolidated artwork cards
+retain their 1px borders. Location history controls are not shown on the
+Shipments page; the underlying history is retained.
+Consolidated artwork cards have icon-only save/remove actions at the top
+right and no Notes field. Saving packing details leaves existing notes
+unchanged.
+Shipment and quote Save/Delete actions are icon-only, with accessible labels
+and tooltips. Instructions given to and Carrier use the same compact field
+format as their neighboring dates. Date labels are Shipment instructions
+and Shipment date, including in the shipment summary.
+Instructions given to is 240px wide. Destination labels use normal weight;
+only the destination contact and address are bold.
+Carrier is 180px wide. Beside Quotes, the current-location and destination
+cities are displayed directly beside the title in normal weight, without
+Current location or Destination labels. Consolidated shipments list the
+distinct cities of visible artworks only; missing cities appear as a dash.
+The migration was applied to the linked production project on 2026-12-08
+with operator approval using `supabase db push --remote --skip-vault`.
+Only this migration was pending; Vault secrets were not changed.
+The rollback-only `tests\db\transport-groups.sql` passed in production,
+covering mixed destinations and addresses, arrival locations, unknown
+packing flags, and existing quote and role rules. Test records were rolled
+back. Migration history, nullable defaults, function fingerprints, the
+shared-date trigger, and function grants were verified; existing shipment
+counts and Yes/No values were unchanged. A final dry run found no pending
+migrations.
+The application changes were deployed to Infomaniak on 2026-12-08 in the
+isolated release `/artmuse-staging-20261208-P6FFYL`. Production Shipments and
+Valuations were verified after the switch; see `INFOMANIAK_DEPLOYMENT.md`.
+Restoring the previous application release does not reverse this migration.
+
+Before application, the migration and regression test were also verified
+locally with PGlite, the shipment migrations, and a minimal Supabase schema
+fixture.
+
+### Commission schedules
+
+`20261202194500_add_recipient_commissions.sql` adds schedules, artwork
+overrides, invoices, and corrections keyed by the proposed-to contact. It was
+applied to the linked production project on 2026-12-04 with operator approval.
+The migration history was verified; all five tables have RLS enabled and
+forced, with four policies each, and both SQL helper functions were verified.
+The application was deployed to Infomaniak on 2026-12-04.
+
+Schedules use either an annual purchase total or progressive tiers per
+purchase. New commissions require a schedule or recipient-specific artwork
+override; buyer-level rates are not used as a fallback. Existing artwork-level
+invoices remain untouched and are read using the legacy calculation.
+
+### Legacy client commission rates
+
+`20261202190000_create_client_commission_rates.sql` was applied to the linked
+production project on 2026-12-02 with operator approval. The migration history,
+table, enabled and forced RLS, and four policies were verified; a subsequent
+dry run reported no pending migrations. These buyer-keyed rates are retained
+for historical invoice calculations only and are not used for new commissions.
+
 ### Market auction PDFs
 
 `20261112183000_add_market_auction_files.sql` was applied atomically and
@@ -107,6 +194,38 @@ relation sans rechercher son nom dans le code: les jointures PostgREST
 nomment explicitement plusieurs contraintes `artworks_*_fkey`.
 
 ## Migrations
+
+### Market section website link
+
+`20261201224500_add_market_section_website.sql` adds an optional `website_url`
+column to `market_sections`. The Art Market page offers a Website field when
+creating or editing a section; the link opens in a new tab from the section
+header and from the fair name in the Fairs calendar (URLs without a scheme are
+opened with `https://`). No existing data or policies change. Applied to
+production on 2026-12-01 with explicit operator approval.
+
+### Artwork insurance value history
+
+`20261201221500_create_artwork_insurance_values.sql` creates
+`artwork_insurance_values` (one row per artwork and insurance date, amount and
+ISO currency, created_by, timestamps). RLS mirrors `artwork_valuations`:
+Editors/Administrators have full access, Viewers can read values for artworks
+they can view. The migration seeds the history with each artwork's current
+`artworks.insurance_value`, dated at `date_acquisition` (today when the
+acquisition date is missing); invalid stored currencies fall back to EUR.
+
+The valuations entry page saves insurance corrections through
+`POST /api/valuations/insurance`, which upserts on (artwork, date) and then
+syncs `artworks.insurance_value`/`insurance_currency` with the latest dated
+entry so the inventory, insurance and valuation history pages stay consistent.
+`PATCH /api/artworks/[id]` (used by the inventory) records a history entry
+whenever the insurance value or currency changes, using the optional
+`insurance_date` body field (today when omitted). The artwork edit form offers
+a date input next to the insurance value and records the history after saving.
+The factsheet shows the latest insurance value and the latest expert valuation,
+each with a History dialog. The valuations history page also offers a Location
+column (current location or destination, as in the inventory). Applied to
+production on 2026-12-01 with explicit operator approval.
 
 ### Client visibility for all-client Viewers
 
@@ -805,7 +924,8 @@ through Remote Desktop or a local session, not the user's workstation.
 The requested schedule is daily at 22:00 Swiss local time (including
 daylight-saving changes). Initial failure monitoring will use logs and
 Task Scheduler status; email alerts have not been configured or requested
-for this first deployment. No scheduled task has been installed yet.
+for this first deployment. The daily task was activated on 2 December 2026
+(see below).
 
 Before deployment, check the server's timezone, installed Node/PostgreSQL
 tools, local `Company` share path and free space. Task credentials must
@@ -947,14 +1067,42 @@ complete manifest and matching report/manifest/file SHA-256
 Task Scheduler returned 0. This archive has not been restore-tested;
 Storage was not backed up by this task and no daily trigger is configured.
 
+On 2 December 2026 the task was revalidated and scheduled. A manual start
+of `ArtMuse - Database backup test` passed at 10:41 local time under
+`BLONDEAU\svc_artmuse_backup` (`databaseBackupPassed: true`, 28 seconds).
+The 9,031,267-byte archive's SHA-256
+`ab914d5ef7a71d62d64b7ab18334964ba5bf970dd87bca93588434231aa81e6d` was
+independently recomputed from the share and matched report and manifest.
+The daily trigger was then added to that same task: daily at 22:00 server
+local time (`W. Europe Standard Time`, DST handled by Windows), with
+StartWhenAvailable, a two-hour execution limit and IgnoreNew for multiple
+instances; the wrapper's exclusive lock already prevents overlap. The
+first scheduled run (2 December, 22:00) must be verified afterwards via
+its `database-run-<run>.json` report and Task Scheduler result 0.
+Each run adds roughly 9 MiB; no retention or pruning is configured, so
+monitor the `automated` directory's growth until a retention policy is
+approved. Database only: Storage is not covered by this task.
+
 Current archived payloads total approximately 1.74 GiB (database plus
 Storage). Thirty full copies would consume about 52.26 GiB, and ninety
 about 156.78 GiB, excluding growth, metadata, logs, partial runs and other
-backups. These are capacity estimates, not an approved retention policy.
-Versioned incremental Storage backups should avoid recursive API scans
-and unnecessary re-downloads without overwriting prior recovery points.
-Incremental scheduling, retention and automatic deletion are not yet
-implemented. Preserve all existing independent backups and restore reports.
+backups. These were capacity estimates for full copies; the incremental
+approach below made them moot.
+
+Retention policy approved on 2 December 2026: the `automated` directory
+grows by roughly 17 MiB per day (database dump plus inventory snapshot,
+about 6 GiB per year against roughly 211 GiB free). No automatic pruning
+is configured; instead, a manual retention review is performed with each
+quarterly restore test. The same 2 December cleanup deleted the obsolete
+`Infomaniak_ArtMuse` (26 October site copy), `artmuse-backup-20261111`
+(superseded release), two failed 28 November database runs with zero-byte
+partial dumps, and the 29 October inventory JSON, reclaiming about
+2.4 GiB. On the same day the operator confirmed that the company share
+is included in the off-site backup, so the superseded 27 October full
+Storage backup was deleted as well; the `automated` directory (about
+2.3 GiB) now holds the live backups, alongside the small restore-test
+evidence directories from 29 October and 29 November.
+Preserve all other independent backups and restore reports.
 
 #### Independent Windows database archive
 
@@ -979,9 +1127,10 @@ the UNC path rather than relying on a mapped drive in scheduled processes:
 & .\scripts\backup-supabase-database.ps1 -OutputDirectory '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde'
 ```
 
-The share is reported to have an off-site/offline backup. Confirm its
-capacity, retention, encryption and inclusion in that backup with the
-administrator. Writing to a server share from this PC does not make the
+The operator confirmed on 2 December 2026 that the share's backup
+directory is included in the off-site backup. Capacity, retention and
+encryption details of that off-site copy remain with the administrator.
+Writing to a server share from this PC does not make the
 backup job server-hosted: the PC and network must remain available.
 
 The script produces a custom-format `database.dump`, a private error log,
@@ -1010,7 +1159,9 @@ export Storage metadata with the locally installed PostgreSQL tools:
 & .\scripts\export-storage-inventory.ps1
 ```
 
-Enter the database password only at the local PostgreSQL prompt. This makes
+Enter the database password only at the local PostgreSQL prompt, or pass
+`-Unattended` with the password supplied through the `PGPASSWORD`
+environment variable for scheduled server execution. This makes
 a single read-only, repeatable-read transaction against `storage.objects`
 and `storage.buckets`, with query and lock timeouts. It creates a dated JSON
 inventory in the restricted company backup share, without modifying remote
@@ -1033,6 +1184,90 @@ version-preserving incremental workflow. Completion records the SQL
 inventory timestamp and validation basis: matching that dated inventory
 is not an atomic Storage snapshot or a tested restoration. No slow
 recursive remote scan is performed in this mode.
+
+#### Incremental Storage backup with version preservation
+
+`--increment` behaves like `--finalize-inventory` but handles remote
+modifications and deletions instead of refusing: before the name-keyed
+copy is replaced or dropped, the superseded version is copied to a
+version-specific hash filename, verified, and recorded in the manifest's
+`history` array with `archivedAt` and `archiveReason` (`modified` or
+`deleted`). Archived versions are never pruned and `--verify` checks their
+hashes alongside current objects. An interruption leaves either the
+original manifest entry or a valid archive; rerun to continue.
+
+```powershell
+node --env-file=.env.local scripts\backup-supabase-storage.mjs --increment '<absolute-backup-directory>' '<absolute-exported-inventory.json>'
+```
+
+The scheduled server workflow (decided 2 December 2026) runs daily at
+22:30 on SERVEUR under `BLONDEAU\svc_artmuse_backup`, after the 22:00
+database task. `run-server-storage-backup.ps1` enforces SERVEUR and the
+dedicated account SID, holds a `storage-backup.lock` separate from the
+database lock, decrypts the DPAPI envelope in memory, exports an
+unattended SQL inventory into a per-run `storage-run-<run>` container,
+then runs `--increment` with the installed
+`C:\Program Files\ArtMuseTools\node-v24.22.2-win-x64\node.exe` against
+the living store `automated\supabase-storage-incremental` and writes a
+`storage-run-<run>.json` report (files, bytes, preserved versions,
+inventory capture time). The store was seeded by moving the complete
+verified 2026-11-28 backup (16,596 files) into `automated` and renaming
+it; it is one evolving mirror with an append-only version history, not
+dated recovery points, and it has not been restore-tested. Growth is
+roughly the daily additions (currently a few MiB per day) plus archived
+versions; no retention policy is configured. The task
+`ArtMuse - Storage backup` was registered on 2 December 2026 with
+StartWhenAvailable, a four-hour execution limit and IgnoreNew; two manual
+starts passed the same day under the dedicated account (about 90 seconds
+each, all 16,596 file hashes verified). The first scheduled runs
+(22:00 database, 22:30 storage) must still be verified from their
+reports and Task Scheduler results.
+
+#### SharePoint documents backup
+
+ArtMuse stores artwork, transport, commission and invoice documents in the
+default drive of one SharePoint site through Microsoft Graph; Supabase holds
+only their references. Microsoft retains deleted items for about 93 days and
+provides versioning, but does not protect against deletions discovered
+later, ransomware through synced clients or administrative errors, and the
+operator confirmed on 2 December 2026 that no third-party Microsoft 365
+backup exists. `backup-sharepoint-documents.mjs` therefore mirrors every
+file of that drive into a manifest-backed store with the same layout,
+version preservation (`manifest.history`) and shared `--verify` logic as
+the Supabase Storage backup:
+
+```powershell
+node --env-file=.env.local scripts\backup-sharepoint-documents.mjs --increment '<absolute-directory>'
+node scripts\backup-sharepoint-documents.mjs --verify '<backup-directory>'
+```
+
+It requires `SHAREPOINT_TENANT_ID`, `SHAREPOINT_CLIENT_ID`,
+`SHAREPOINT_CLIENT_SECRET` and `SHAREPOINT_SITE_ID`, enumerates the drive
+with a fresh full Graph delta listing (no stored delta token), paces
+requests, retries throttled or transient responses including token
+requests, and downloads only new or changed documents keyed by item ID
+and content tag. Renames update metadata without re-downloading. A first
+run against an empty directory downloads everything. The mirror is one
+evolving store with an append-only version history, not dated recovery
+points, and it has not been restore-tested.
+
+The scheduled server workflow runs daily at 23:00 on SERVEUR under the
+dedicated account, after the database and Storage tasks.
+`initialize-sharepoint-secrets.ps1` provisions a second LocalMachine DPAPI
+envelope, `BackupSecrets\sharepoint-backup.dpapi.json` (tenant, client,
+secret and site identifiers; create-new semantics, `-VerifyOnly`
+supported), with the same ACL checks and caveats as the Supabase envelope.
+`run-server-sharepoint-backup.ps1` enforces SERVEUR and the service
+account SID, holds `sharepoint-backup.lock`, decrypts the envelope in
+memory, restores prior environment variables, runs `--increment` against
+`automated\sharepoint-documents-incremental` and writes a
+`sharepoint-run-<run>.json` report. The Graph client secret grants write
+access to the site: rotate it in the vault and re-provision on compromise.
+The task `ArtMuse - SharePoint backup` was registered on 2 December 2026
+with StartWhenAvailable, a four-hour execution limit and IgnoreNew; the
+initial mirror passed the same day under the dedicated account
+(1,982 documents, 10,234,000,438 bytes, 23 minutes, all hashes verified).
+The first scheduled run must still be verified from its report.
 
 The database backups shown in Supabase **Database > Backups** do not include
 Storage object contents. Back up all three ArtMuse buckets: `artwork-images`,
@@ -1574,25 +1809,37 @@ revoquer l'ancienne cle.
 ## Commission threshold and invoice dates
 
 Commission print buttons (main table and per-company corrections) use an isolated
-print document with a named A4 landscape page and 8mm margins. This overrides the
-application's default portrait page without changing other pages. The browser
-may hide its orientation selector when CSS specifies the page size; the intended
-commission output is always landscape, subject to printer/driver capabilities.
+print document with 8mm page margins. No named page and no `size` are declared in
+the `@page` rules: Chrome/Edge hide the paper-size and orientation selectors in the
+print dialog as soon as CSS declares any page size (even without an orientation
+keyword), and the dialog's orientation choice applies to the default page, so the
+content must not be attached to a named page. The application's global `@page`
+rule also omits `size` for the same reason; no page in the app forces a print
+orientation anymore (the valuation history Excel export still uses landscape
+page setup, which is an Excel setting, not CSS).
 
-Commission calculations use the combined qualifying annual purchases for Florac
-and Leopold Meyer, converted to USD at each acquisition date. Purchases with an
-exceptional rate (including 0%) remain excluded from the USD 5,000,000 threshold
-and retain that rate. Missing FX conversions do not count toward the threshold.
+The legacy USD 5,000,000 threshold calculation applies only to historical
+artwork-level invoices for Florac and Leopold Meyer. New commissions are
+calculated using the schedule for each proposed-to contact, with dated exchange
+rates; missing conversions leave the commission uncalculated.
 
-Once the threshold is reached (including exactly USD 5,000,000), all purchases
-without an invoice date use 7%, including earlier purchases in that year.
-Earlier purchases invoiced on or after the threshold-crossing date also use 7%,
-so saving a new invoice after crossing preserves its reduced calculation.
-Invoices dated before crossing retain the historical chronological calculation
-and remain eligible for the existing separate 1% correction. Uninvoiced purchases
-are reduced directly, not included in correction invoices. Each year resets the
-threshold. UI calculations, totals, exports and API calculated commissions share
-the same standard-rate helper.
+For legacy calculations, once the threshold is reached (including exactly USD
+5,000,000), purchases without an invoice date use 7%, including earlier
+purchases in that year. Earlier purchases invoiced on or after the
+threshold-crossing date also use 7%. Invoices dated before crossing retain the
+historical chronological calculation and remain eligible for the existing
+separate 1% correction. Uninvoiced purchases are reduced directly, not included
+in correction invoices. Each year resets the threshold. New schedule-based
+commissions do not use this legacy threshold.
+
+The commissions summary includes invoiced exceptional artwork or client rates
+in a separate special-rate total, including them in the grand total. For
+Septieme as proposed-to contact in 2026, 7% invoices are instead included in
+the second threshold. Invoices with a rate that cannot be determined are shown
+separately and still included in the grand total. Recipient invoices store the
+commission amount and currency but not the original rate classification, so
+classification uses the current override and the amount divided by the current
+commission base when their currencies match.
 
 ## Courriels d'acquisition
 

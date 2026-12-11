@@ -162,10 +162,10 @@ export default function EditContactPage() {
         <Link className="edit-button" href="/referentials?section=contacts">
           Back
         </Link>
-        <button className="edit-button" type="button" onClick={() => void saveContact()} disabled={saving}>
+        <button className="edit-button action-save" type="button" onClick={() => void saveContact()} disabled={saving}>
           {saving ? 'Saving…' : 'Save'}
         </button>
-        <button className="edit-button edit-button-danger" type="button" onClick={() => void removeContact()} disabled={saving}>
+        <button className="edit-button edit-button-danger action-delete" type="button" onClick={() => void removeContact()} disabled={saving}>
           Delete
         </button>
       </div>

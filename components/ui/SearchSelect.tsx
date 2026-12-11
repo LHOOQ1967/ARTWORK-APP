@@ -20,7 +20,9 @@ type Props = {
 
   // ✅ Tailwind hooks
   className?: string
+  labelClassName?: string
   inputClassName?: string
+  resetButtonClassName?: string
   menuClassName?: string
 }
 
@@ -34,7 +36,9 @@ export default function SearchSelect({
   allLabel = 'All',
   maxSuggestions = 25,
   className = '',
+  labelClassName = '',
   inputClassName = '',
+  resetButtonClassName = '',
   menuClassName = '',
 }: Props) {
   const [query, setQuery] = useState('')
@@ -91,7 +95,7 @@ export default function SearchSelect({
       className={`min-w-[240px] flex-[1_1_240px] ${className}`}
     >
       {/* ✅ Label : même style que “From date proposed” */}
-      <div className="text-[14px] font-bold mb-1.5 tracking-[0.02em]">
+      <div className={`text-[14px] font-bold mb-1.5 tracking-[0.02em] ${labelClassName}`}>
         {label}
       </div>
 
@@ -146,7 +150,7 @@ export default function SearchSelect({
             onQueryChange?.('')
             commit('all')
           }}
-          className="absolute right-2 top-1.5 rounded-lg border border-black/15 bg-white px-2 py-1.5 text-[12px] font-semibold hover:bg-black/5"
+          className={`absolute right-2 top-1.5 rounded-lg border border-black/15 bg-white px-2 py-1.5 text-[12px] font-semibold hover:bg-black/5 ${resetButtonClassName}`}
           title="Reset"
         >
           {allLabel}

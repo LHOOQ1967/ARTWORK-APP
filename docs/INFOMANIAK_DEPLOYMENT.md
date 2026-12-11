@@ -3,7 +3,151 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-11-29 (second release)
+## Latest deployment: 2026-12-08
+
+- Deployed source: the uncommitted `main` worktree based on `74aaf4c`, including
+  latest-value prefilling and thousands separators, as-of valuation/insurance
+  comparisons with five reference dates and an automatic latest-date default,
+  the shared French report subtitle, report/Excel improvements, and shipment
+  consolidation, packing and presentation refinements.
+- Active Manager path: `/artmuse-staging-20261208-P6FFYL`.
+- Active SSH path: `/srv/customer/artmuse-staging-20261208-P6FFYL`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261204-dHg5JC`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261208-KlKvQO/active-release.tar`.
+  Archive readability and all five required entries were checked. The private
+  local copy and the company share copy both matched server SHA256
+  `6850000e4790da6db72e60ac93deb58012e153498518307b179e3e760e5607f2`.
+  The share retains the 2026-12-04 and 2026-12-08 backups.
+- Source archive: `artmuse-source-20261208.zip`, 537 files, 4,880,542 bytes,
+  with matching local and uploaded SHA256
+  `ff395d4410215ae3535c9e1822d078f07df413c20372ad1005ce17b841f1acdf`.
+  The ZIP is retained in the release directory. It excludes environment files,
+  dependencies and build output. Its generated `next-env.d.ts` uses the
+  committed base version; the unrelated local generated change is preserved
+  outside the release commit. Post-deployment documentation is not in the ZIP.
+- The operator performed the Manager, SSH and SFTP steps with guidance after
+  graphical command delivery proved unreliable. The copied environment file
+  was verified as mode `600`; the isolated candidate retained
+  `workerThreads: true`, `webpackBuildWorker: false` and `cpus: 1`.
+- Isolated Builder installation and compilation reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `CANDIDATE_BUILD_CHECK_OK`; `n2words` was present and
+  BUILD_ID was `dReRH2aYHfnzdOSOggwI-`. Automatic reinstallation was **No**,
+  wrappers ended with `exit 1`, and `umask 077` preceded log redirection.
+  Installation reported dependency deprecation warnings; the build log had
+  no warning/error matches. Logs are at
+  `/srv/customer/artmuse-staging-20261208-P6FFYL-install.log` and
+  `/srv/customer/artmuse-staging-20261208-P6FFYL-build.log`.
+- Per standing instruction, no candidate smoke test on port 3001 was run.
+  The operator confirmed review and saving of the English Updates section,
+  reported Last updated as `12/08/2026`, and verified non-admin read-only access.
+- With explicit operator approval, the build command was restored to `true`,
+  the execution path was switched and the application was restarted once.
+  Node 20, `node server.js` and port 3000 were retained; startup was reported
+  ready. Independent HTTPS checks returned 200 for `/login`, the exact new
+  build's JavaScript manifest and two correctly typed CSS/JavaScript assets.
+  The operator confirmed sign-in, lists, filters, factsheets, images,
+  navigation, Valuations/reports and Shipments with no issues.
+- Release checks: 118 test files / 1202 tests passed, TypeScript passed and
+  ESLint reported 0 errors / 137 warnings. Shipment migration
+  `20261208153000_update_shipment_grouping_and_packing.sql` was applied
+  separately before deployment; restoring the previous release does not
+  revert database changes.
+
+This directory is active production. Never reinstall dependencies or rebuild
+there. Preserve the previous release and backup for rollback.
+
+## Previous deployment: 2026-12-04
+
+- Deployed source: the uncommitted `main` worktree based on `3b0cff6`, including
+  commission schedules, valuation and Excel improvements, shipment grouping,
+  and Save/Delete styling. The exact deployed source ZIP is retained because
+  subsequent documentation changes are not part of that archive.
+- Active Manager path: `/artmuse-staging-20261204-dHg5JC`.
+- Active SSH path: `/srv/customer/artmuse-staging-20261204-dHg5JC`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261201-c9irMs`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261204-nWg3Kp/active-release.tar`.
+  Archive readability and all five required entries were checked. The private
+  local copy and the company share copy both matched server SHA256
+  `e702246741ad95302687acfe336519ea26679d79f0333afa20c28dadbf76102e`.
+- Source archive: `artmuse-source-20261204.zip`, 536 files, with local, uploaded
+  and company share SHA256
+  `aafb47e4b9b0ad257b56aceb21cbb97bc5aa42bed82efd91aee4543113f2ec22`.
+- Isolated Builder installation and compilation reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `BUILD_ID_PRESENT` (BUILD_ID `wZihpPOsqeBMSbYjA2S32`).
+  Automatic reinstallation was **No** and wrappers ended with `exit 1`.
+  Installation reported dependency deprecation warnings; the build log contained
+  no warnings or errors. Logs are at
+  `/srv/customer/artmuse-staging-20261204-dHg5JC-install.log` and
+  `/srv/customer/artmuse-staging-20261204-dHg5JC-build.log`.
+- Per standing instruction, no candidate smoke test on port 3001 was run.
+  The operator confirmed review and saving of the Updates page and non-admin
+  read-only access; the saved timestamp was not independently verified.
+- Node 20, `node server.js` and port 3000 were retained; the build command was
+  restored to `true`. After switching the path and restarting once, Manager
+  reported `Server ready on port 3000`; HTTPS `/login` and the candidate build
+  manifest returned HTTP 200. The operator confirmed production sign-in, lists,
+  filters, factsheet, images, navigation, Shipments, Commissions and Valuations.
+- Release checks: 118 test files / 1173 tests passed, TypeScript passed and
+  ESLint reported 0 errors. Commission and shipment migrations were applied
+  separately before deployment; restoring the previous release does not revert
+  database changes.
+
+This directory was replaced as production by the 2026-12-08 release above.
+It is retained as the rollback target; do not reinstall or rebuild in it.
+
+## Previous deployment: 2026-12-01
+
+- Deployed source: `main`, commit `6e78362` (clean worktree; `git archive HEAD`
+  reproduces the release source), pushed to GitHub before packaging. Insurance
+  value history (new table, backfill, entry-page corrections, factsheet latest
+  valuation/insurance rows with History dialogs), valuations history Location
+  column and acquisition date/insurance toggles, print-orientation unlock,
+  Market section website links, Shipments rename with buyer display and
+  status/acquisition sorting.
+- Active Manager path: `/artmuse-staging-20261201-c9irMs`.
+- Active SSH path: `/srv/customer/artmuse-staging-20261201-c9irMs`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261129b-v5t8c2`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261201-F0e3Zk/active-release.tar`, server
+  SHA256
+  `bf1374e05db79a8a0f1e45219a0084308307ac8a34d96d36df6702cba4e87df5`;
+  archive readability and the five required entries were checked
+  (`CRITICAL_COUNT=5`). The private off-server copy at
+  `%USERPROFILE%\ArtMuse-private-backups\20261201\active-release.tar`
+  matched that SHA256.
+- Source archive: `artmuse-source-20261201.zip`, 514 tracked files from
+  `git archive HEAD`, local and uploaded SHA256
+  `9525e6ff2f314798d355983cd54d1c1a4ecbedbf5c127add8f41e6ca81a9b3ed`.
+- Isolated Builder installation and compilation reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `BUILD_ID_PRESENT` (BUILD_ID `0Khnk_N1XaGnCdx4LD6im`);
+  `exceljs` present and Next.js 16.2.3 verified in the staging `node_modules`.
+  Automatic reinstallation was **No** and preparation wrappers ended with
+  `exit 1`. Logs are at
+  `/srv/customer/artmuse-staging-20261201-c9irMs-install.log` and
+  `...-build.log`. The Manager steps were executed through the operator's
+  authenticated browser session shared with the assistant.
+- Per standing instruction, no candidate smoke test on port 3001 was run.
+- An Administrator saved the English release notes on
+  Home > Management > Updates before the switch.
+- Runtime retained: Node 20, `node server.js`, port 3000, build command reset
+  to `true` before the switch. After the path switch and a single restart
+  (`Server ready on port 3000`), public `/login` and the new build's
+  `_buildManifest.js` returned HTTP 200.
+- Release checks: 111 test files / 1101 tests passed; TypeScript and ESLint
+  (0 errors) passed. Supabase migrations
+  `20261201221500_create_artwork_insurance_values.sql` and
+  `20261201224500_add_market_section_website.sql` were applied separately
+  before deployment; restoring the previous release path does not revert them.
+
+This directory is active production. Never reinstall dependencies or rebuild
+there. Preserve the previous release and backup for rollback.
+
+## Previous deployment: 2026-11-29 (second release)
 
 - Deployed source: `main`, commit `ee72271` (clean worktree; `git archive HEAD`
   reproduces the release source). Valuations overhaul (owner/expert filters,
@@ -40,13 +184,14 @@ through the Manager Builder, followed by a site execution-path switch.
 - Runtime retained: Node 20, `node server.js`, port 3000, build command reset
   to `true` before the switch. After the path switch and a single restart,
   public `/login`, `/valuations` and the new build's `_buildManifest.js`
-  returned HTTP 200.
+  returned HTTP 200. The user then verified the valuations workflows in the
+  authenticated application and confirmed they work as expected.
 - Release checks: 108 test files / 1072 tests passed; TypeScript and ESLint
   (0 errors) passed after clearing a stale `.next/types` cache generated by
   the test branch's Next.js 16.4.6. No new Supabase migration was required.
 
-This directory is active production. Never reinstall dependencies or rebuild
-there. Preserve the previous release and backup for rollback.
+This directory was replaced as production by the 2026-12-01 release above.
+It is retained as the rollback target; do not reinstall or rebuild in it.
 
 ## Previous deployment: 2026-11-29
 
@@ -350,7 +495,10 @@ dependencies or rebuild in the active directory listed above.
 - Read the active path from Manager > Advanced > General before each deployment.
   After a switch, the previous staging directory is the active production release.
   Do not assume `/sites/artmuse.ch` is still active.
-- Retain the previous complete release and a verified off-server backup.
+- Retain the previous complete release and a verified off-server backup;
+  copy the verified archive to
+  `\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\infomaniak-releases\`
+  (two most recent releases only) so it is covered by the off-site backup.
 - Keep Node upgrades, SSL/DNS changes and Supabase migrations separate.
   File rollback does not reverse database migrations.
 - Use the Node.js SFTP connection shown in the Manager, not the Apache/PHP
@@ -402,6 +550,27 @@ Download through SFTP to a private local directory outside cloud-synced folders.
 Compare `sha256sum` on the server with Windows
 `Get-FileHash -Algorithm SHA256 -LiteralPath '<local archive path>'`.
 Store the backup securely: it contains production secrets.
+
+Then copy the verified archive to the restricted company share so it is
+covered by the confirmed off-site backup, and verify the copy's hash:
+
+```powershell
+New-Item -ItemType Directory -Force -Path '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\infomaniak-releases\<yyyymmdd>' | Out-Null
+Copy-Item '<local archive path>' '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\infomaniak-releases\<yyyymmdd>\active-release.tar'
+Get-FileHash -Algorithm SHA256 -LiteralPath '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde\infomaniak-releases\<yyyymmdd>\active-release.tar'
+```
+
+The hash must match the server value. Keep only the two most recent
+releases in `infomaniak-releases`; delete older ones during the copy step.
+Once the share copy is verified, the local PC copy in
+`%USERPROFILE%\ArtMuse-private-backups` may be deleted: old release
+archives have little long-term value because source is rebuilt from
+GitHub and secrets live in the vault; only the latest archives matter for
+fast rollback. Copies made before this procedure existed remain scattered
+on the office PC (23-25 November) and the laptop (29 November,
+1 December); clean them up after confirming the current release's share
+copy.
+
 Archive readability and matching checksums verify transfer integrity, not a
 complete disaster-recovery test. Supabase and external document storage need
 their own backups.

@@ -32,9 +32,8 @@ export async function printCommissionCorrections(
     ))
     const style = printDocument.createElement('style')
     style.textContent = `
-      @page { size: A4 landscape; margin: 8mm; }
-      @page artmuse-commissions { size: A4 landscape; margin: 8mm; }
-      body { page: artmuse-commissions; margin: 16px; font-family: Arial, sans-serif; }
+      @page { margin: 8mm; }
+      body { margin: 16px; font-family: Arial, sans-serif; }
       h1 { font-size: 16px; margin: 0 0 16px; }
       table { width: 100%; border-collapse: collapse; font-size: 12px; }
       th, td { padding: 6px 8px; }

@@ -381,7 +381,7 @@ export default function ArtworkDocumentUploader({
                           </button>
                           <button
                             type="button"
-                            className="edit-button"
+                            className="edit-button action-delete"
                             aria-label={`Remove ${item.file.name}`}
                             disabled={locked}
                             onClick={() => setQueue(previous => previous.filter(entry => entry.id !== item.id))}

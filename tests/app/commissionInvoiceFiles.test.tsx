@@ -2,15 +2,20 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ExcelJS from 'exceljs'
+import * as XLSX from 'xlsx-js-style'
 import CommissionInvoiceFileInput from '@/components/CommissionInvoiceFileInput'
 import CommissionsPage from '@/app/(protected)/commissions/page'
 
-const mocks = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), matchesClient: vi.fn(() => true) }))
+const mocks = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), matchesClient: vi.fn(() => true), writeFile: vi.fn() }))
 vi.mock('@/lib/fetchWithAuth', () => ({ fetchWithAuth: mocks.fetchWithAuth }))
 vi.mock('@/contexts/ClientFilterContext', () => ({
   useClientFilter: () => ({ matchesClient: mocks.matchesClient, isFilterActive: false }),
 }))
-vi.mock('xlsx-js-style', () => ({}))
+vi.mock('xlsx-js-style', async importOriginal => {
+  const actual = await importOriginal<typeof import('xlsx-js-style') & { default: typeof import('xlsx-js-style') }>()
+  return { ...actual.default, ...actual, writeFile: mocks.writeFile }
+})
 
 let container: HTMLDivElement
 let root: Root
@@ -36,7 +41,13 @@ async function clickButton(text: string) {
   if (!button) throw new Error(`Missing button ${text}`)
   await act(async () => button.click())
 }
-async function date(value: string, selector = 'input[type="date"]') {
+async function clickRowButton(text: string) {
+  const row = container.querySelector<HTMLInputElement>('[aria-label^="Invoice date for"]')?.closest('tr')
+  const button = Array.from(row?.querySelectorAll('button') ?? []).filter(button => button.textContent === text).pop()
+  if (!button) throw new Error(`Missing ${text} button for the invoice row`)
+  await act(async () => button.click())
+}
+async function date(value: string, selector = 'input[aria-label^="Invoice date for"]') {
   const input = container.querySelector<HTMLInputElement>(selector)!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
@@ -55,8 +66,20 @@ const artwork = {
   id: 'art-1', title: 'Artwork', medium: null, year_execution: 2026,
   date_acquisition: '2026-01-01', cost_amount: 10000, cost_currency: 'USD',
   auctions: false, sold_hammer: null, auction_currency: null,
-  buyer: { company_name: 'Florac', first_name: null, last_name: null },
+  buyer: {
+    id: 'florac',
+    company_name: 'Florac',
+    first_name: null,
+    last_name: null,
+    is_client: true,
+  },
   proposedBy: null, artist: null,
+  artwork_proposals: [{ contact: {
+    id: 'recipient-1',
+    company_name: 'Recipient',
+    first_name: null,
+    last_name: null,
+  } }],
 }
 function loadResponse(existingUrl?: string, withCorrection = false) {
   return Response.json({
@@ -67,8 +90,37 @@ function loadResponse(existingUrl?: string, withCorrection = false) {
     invoices: existingUrl ? [{
       artwork_id: 'art-1', invoiced_at: withCorrection ? '2026-01-03' : '2026-10-25', invoice_url: existingUrl,
     }] : [],
-    correctionInvoices: [], fxRates: [], commissionRates: [],
+    correctionInvoices: [], fxRates: [], commissionRates: [], clientCommissionRates: [],
   })
+}
+function loadScheduleResponse(invoiceUrl?: string, includeThreshold = false) {
+  return Response.json({
+    schedules: [{
+      contact_id: 'recipient-1',
+      calendar_year: 2026,
+      basis: 'annual',
+      currency: 'USD',
+      effective_from: '2026-01-01',
+      tiers: includeThreshold
+        ? [{ threshold: 0, rate: 0.08 }, { threshold: 5_000_000, rate: 0.07 }]
+        : [{ threshold: 0, rate: 0.08 }],
+    }],
+    overrides: [],
+    invoices: invoiceUrl ? [{
+      artwork_id: 'art-1',
+      contact_id: 'recipient-1',
+      invoiced_at: '2026-01-02',
+      invoice_url: invoiceUrl,
+      commission_amount: 800,
+      commission_currency: 'USD',
+    }] : [],
+  })
+}
+function queueLoad(
+  commissionResponse: Response = loadResponse(),
+  scheduleResponse: Response = loadScheduleResponse()
+) {
+  mocks.fetchWithAuth.mockResolvedValueOnce(commissionResponse).mockResolvedValueOnce(scheduleResponse)
 }
 
 describe('commission invoice file input', () => {
@@ -88,6 +140,19 @@ describe('commission invoice file input', () => {
     vi.useRealTimers()
   })
 
+  it('writes the requested print margins in the commission export', async () => {
+    queueLoad()
+    await act(async () => root.render(<CommissionsPage />))
+    await clickButton('Export to Excel')
+    const workbook = mocks.writeFile.mock.calls[0][0] as XLSX.WorkBook
+    const restored = new ExcelJS.Workbook()
+    await restored.xlsx.load(XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }))
+    expect(restored.getWorksheet('Commissions')!.pageSetup.margins).toEqual({
+      top: 2 / 2.54, bottom: 1 / 2.54, left: 1.5 / 2.54, right: 1 / 2.54,
+      header: 0.5 / 2.54, footer: 0.5 / 2.54,
+    })
+  })
+
   it.each([
     ['a network failure', () => Promise.reject(new Error('Network unavailable')), 'Network unavailable'],
     ['an HTML error page', () => Promise.resolve(new Response('<html>Server error</html>', {
@@ -97,21 +162,24 @@ describe('commission invoice file input', () => {
     ['invalid data', () => Promise.resolve(Response.json({})), 'invalid commission data'],
   ])('stops loading and offers retry after %s', async (_label, response, message) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    mocks.fetchWithAuth.mockImplementationOnce(response).mockResolvedValueOnce(loadResponse())
+    mocks.fetchWithAuth
+      .mockImplementationOnce(response).mockResolvedValueOnce(loadScheduleResponse())
+    queueLoad()
     await act(async () => root.render(<CommissionsPage />))
     expect(container.textContent).not.toContain('Loading…')
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(message)
     await clickButton('Retry loading commissions')
     expect(container.querySelector('[role="alert"]')).toBeNull()
     expect(container.textContent).toContain('Artwork')
-    expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(2)
+    expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(4)
   })
 
   it('times out even if authentication never resolves, then permits a retry', async () => {
     vi.useFakeTimers()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mocks.fetchWithAuth.mockImplementationOnce(() => new Promise(() => {}))
-      .mockResolvedValueOnce(loadResponse())
+      .mockResolvedValueOnce(loadScheduleResponse())
+    queueLoad()
     await act(async () => root.render(<CommissionsPage />))
     expect(container.textContent).toContain('Loading…')
     await act(async () => vi.advanceTimersByTimeAsync(30_000))
@@ -142,7 +210,9 @@ describe('commission invoice file input', () => {
     await selectFiles([file('Second.pdf')])
     expect(container.textContent).toContain('Second.pdf')
     expect(container.textContent).not.toContain('First.pdf')
-    await clickButton('x')
+    const remove = container.querySelector<HTMLButtonElement>('[aria-label="Remove selected file Second.pdf"]')!
+    expect(remove.className).toContain('action-delete')
+    await act(async () => remove.click())
     expect(container.textContent).not.toContain('Second.pdf')
   })
 
@@ -187,47 +257,44 @@ describe('commission invoice file input', () => {
   })
 
   it('saves the invoice date and exactly one selected file together', async () => {
-    mocks.fetchWithAuth.mockResolvedValueOnce(loadResponse()).mockResolvedValueOnce(Response.json({
-      invoice: {
-        artwork_id: 'art-1', invoiced_at: '2026-10-26',
-        invoice_url: '/api/documents/file-1/open',
+    queueLoad()
+    mocks.fetchWithAuth.mockResolvedValueOnce(Response.json({
+      recipientInvoice: {
+        artwork_id: 'art-1', contact_id: 'recipient-1', invoiced_at: '2026-10-26',
+        invoice_url: '/api/documents/file-1/open', commission_amount: 800, commission_currency: 'USD',
       },
     }))
     await act(async () => root.render(<CommissionsPage />))
     await date('2026-10-26')
     await selectFiles([file()])
-    expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(1)
-    await clickButton('Save')
-    const [url, options] = mocks.fetchWithAuth.mock.calls[1]
+    expect(mocks.fetchWithAuth).toHaveBeenCalledTimes(2)
+    await clickRowButton('Save')
+    const [url, options] = mocks.fetchWithAuth.mock.calls[2]
     expect(url).toBe('/api/commissions')
     expect(options.headers).toBeUndefined()
     expect(options.body.getAll('file')).toHaveLength(1)
     expect(options.body.get('file').name).toBe('Invoice.pdf')
     expect(JSON.parse(options.body.get('invoice'))).toEqual({
-      kind: 'artwork', artworkId: 'art-1', invoicedAt: '2026-10-26',
-      invoiceUrl: '', commissionAmount: 800,
+      kind: 'recipient', artworkId: 'art-1', contactId: 'recipient-1',
+      invoicedAt: '2026-10-26', invoiceUrl: '', commissionAmount: 800,
+      commissionCurrency: 'USD',
     })
     expect(container.querySelector('a[href="/api/documents/file-1/open"]')).not.toBeNull()
     expect(container.querySelector('[title="Invoice.pdf"]')).toBeNull()
   })
 
-  it('keeps the existing URL when changing only the invoice date', async () => {
+  it('does not allow changing a legacy artwork-level invoice', async () => {
     const existingUrl = 'https://onedrive.example/invoice.pdf'
-    mocks.fetchWithAuth.mockResolvedValueOnce(loadResponse(existingUrl)).mockResolvedValueOnce(Response.json({
-      invoice: { artwork_id: 'art-1', invoiced_at: '2026-10-26', invoice_url: existingUrl },
-    }))
+    queueLoad(loadResponse(existingUrl))
     await act(async () => root.render(<CommissionsPage />))
-    await date('2026-10-26')
-    await clickButton('Save')
-    const options = mocks.fetchWithAuth.mock.calls[1][1]
-    expect(options.headers).toEqual({ 'Content-Type': 'application/json' })
-    expect(JSON.parse(options.body).invoiceUrl).toBe(existingUrl)
+    const invoiceDate = container.querySelector<HTMLInputElement>('[aria-label^="Invoice date for"]')!
+    expect(invoiceDate.disabled).toBe(true)
     expect(container.querySelector(`a[href="${existingUrl}"]`)).not.toBeNull()
   })
 
-  it('shows the artwork invoice link below its date in bold, not beside the rate controls', async () => {
+  it('shows the recipient invoice link below its date while keeping rate controls off the commissions page', async () => {
     const invoiceUrl = 'https://example.com/artwork-invoice.pdf'
-    mocks.fetchWithAuth.mockResolvedValueOnce(loadResponse(invoiceUrl))
+    queueLoad(loadResponse(), loadScheduleResponse(invoiceUrl))
     await act(async () => root.render(<CommissionsPage />))
     const invoiceDate = container.querySelector<HTMLInputElement>('[aria-label^="Invoice date for"]')!
     const link = container.querySelector<HTMLAnchorElement>(`a[href="${invoiceUrl}"]`)!
@@ -236,63 +303,72 @@ describe('commission invoice file input', () => {
     expect(actions.classList.contains('flex')).toBe(true)
     expect(actions.classList.contains('min-w-max')).toBe(true)
     expect(actions.classList.contains('flex-wrap')).toBe(false)
-    const rateInput = container.querySelector<HTMLInputElement>('[aria-label^="Exceptional rate"]')!
-    const buttons = rateInput.parentElement!.nextElementSibling!
+    const fileInput = container.querySelector<HTMLInputElement>('[aria-label^="Invoice file for"]')!
+    const fileCell = fileInput.closest('td')!
+    const buttons = fileCell.querySelector('.mt-2.flex')!
     expect(buttons.classList.contains('flex')).toBe(true)
     expect(Array.from(buttons.querySelectorAll('button')).map(button => button.textContent))
       .toEqual(['Add Invoice', 'Save'])
-    expect(buttons.closest('td')).toBe(rateInput.closest('td'))
+    expect(container.querySelector('[aria-label^="Recipient rate override"]')).toBeNull()
     expect(link.closest('td')?.querySelector('button')).toBeNull()
     expect(link.classList.contains('font-bold')).toBe(true)
     expect(link.closest('td')).toBe(invoiceDate.closest('td'))
-    expect(link.closest('td')?.querySelector('[aria-label^="Exceptional rate"]')).toBeNull()
+    expect(link.closest('td')).not.toBe(fileCell)
     expect(link.target).toBe('_blank')
     expect(link.hasAttribute('data-print-exclude')).toBe(true)
   })
 
   it('preserves the selected file after a failed save so it can be retried', async () => {
-    mocks.fetchWithAuth.mockResolvedValueOnce(loadResponse()).mockResolvedValueOnce(Response.json(
+    queueLoad()
+    mocks.fetchWithAuth.mockResolvedValueOnce(Response.json(
       { error: 'SharePoint upload failed.' }, { status: 502 }
     ))
     await act(async () => root.render(<CommissionsPage />))
     await date('2026-10-26')
     await selectFiles([file()])
-    await clickButton('Save')
+    await clickRowButton('Save')
     expect(container.textContent).toContain('SharePoint upload failed.')
     expect(container.querySelector('[title="Invoice.pdf"]')).not.toBeNull()
   })
 
   it('keeps the reduced 7% amount after saving an earlier uninvoiced purchase', async () => {
-    mocks.fetchWithAuth.mockResolvedValueOnce(loadResponse(undefined, true))
-      .mockResolvedValueOnce(Response.json({
-        invoice: { artwork_id: 'art-1', invoiced_at: '2026-10-26', invoice_url: null },
-      }))
+    queueLoad(loadResponse(undefined, true), loadScheduleResponse(undefined, true))
+    mocks.fetchWithAuth.mockResolvedValueOnce(Response.json({
+      recipientInvoice: {
+        artwork_id: 'art-1', contact_id: 'recipient-1', invoiced_at: '2026-10-26',
+        invoice_url: null, commission_amount: 700, commission_currency: 'USD',
+      },
+    }))
     await act(async () => root.render(<CommissionsPage />))
     const selector = '[aria-label^="Invoice date for"]'
     await date('2026-10-26', selector)
     const invoiceDate = container.querySelector<HTMLInputElement>(selector)!
     const row = invoiceDate.closest('tr')!
-    const save = Array.from(row.querySelectorAll('button')).find(button => button.textContent === 'Save')!
+    const save = Array.from(row.querySelectorAll('button')).filter(button => button.textContent === 'Save').pop()!
     await act(async () => save.click())
-    expect(JSON.parse(mocks.fetchWithAuth.mock.calls[1][1].body).commissionAmount).toBeCloseTo(700)
+    expect(JSON.parse(mocks.fetchWithAuth.mock.calls[2][1].body).commissionAmount).toBeCloseTo(700)
     expect(row.textContent).toContain('7.00 %')
     expect(row.textContent).not.toContain('8.00 %')
     expect(invoiceDate.value).toBe('2026-10-26')
   })
 
   it('uses the same single-file control for annual corrections', async () => {
-    mocks.fetchWithAuth.mockResolvedValueOnce(loadResponse('https://example.com/old.pdf', true))
-      .mockResolvedValueOnce(Response.json({
+    queueLoad(loadResponse('https://example.com/old.pdf', true))
+    mocks.fetchWithAuth.mockResolvedValueOnce(Response.json({
         correctionInvoice: {
           calendar_year: 2026, company: 'Florac', invoiced_at: '2026-10-26',
           invoice_url: '/api/documents/correction-1/open',
         },
       }))
     await act(async () => root.render(<CommissionsPage />))
-    await date('2026-10-26')
+    await date('2026-10-26', '[aria-label="Correction invoice date for Florac"]')
     await selectFiles([file('Correction.pdf')], '[aria-label="Correction invoice file for Florac"]')
-    await clickButton('Save')
-    const form = mocks.fetchWithAuth.mock.calls[1][1].body
+    const correctionSection = Array.from(container.querySelectorAll('section'))
+      .find(section => section.textContent?.includes('Commission corrections to invoice'))!
+    const saveButton = Array.from(correctionSection.querySelectorAll('button'))
+      .find(button => button.textContent === 'Save')!
+    await act(async () => saveButton.click())
+    const form = mocks.fetchWithAuth.mock.calls[2][1].body
     expect(form.getAll('file')).toHaveLength(1)
     expect(JSON.parse(form.get('invoice'))).toEqual({
       kind: 'correction', calendarYear: 2026, company: 'Florac',

@@ -773,6 +773,29 @@ if (proposalCount === 0) {
         return
       }
 
+      const previousInsurance = originalArtworkRef.current
+      if (
+        artwork.insurance_value != null &&
+        (artwork.insurance_value !== previousInsurance?.insurance_value ||
+          artwork.insurance_currency !== previousInsurance?.insurance_currency)
+      ) {
+        const currency = /^[A-Za-z]{3}$/.test(artwork.insurance_currency ?? '')
+          ? (artwork.insurance_currency ?? '').toUpperCase()
+          : 'EUR'
+        const insuranceDate = artwork.insurance_date || new Date().toISOString().slice(0, 10)
+        const { error: historyError } = await supabase
+          .from('artwork_insurance_values')
+          .upsert(
+            { artwork_id: artwork.id, insurance_date: insuranceDate, amount: artwork.insurance_value, currency },
+            { onConflict: 'artwork_id,insurance_date' }
+          )
+        if (historyError) {
+          logSupabaseError('RECORD INSURANCE HISTORY FAILED', historyError)
+          setError('Artwork saved, but the insurance value history could not be recorded.')
+          return
+        }
+      }
+
 
 try {
   if (draftKey) {
@@ -1440,7 +1463,7 @@ const artworkDocuments = useMemo(
 
           {isEditing && (
             <button
-              className="edit-button"
+              className="edit-button action-delete"
               type="button"
               disabled={saving || deleting || uploadingDoc || categorizing}
               onClick={deleteArtwork}
@@ -1467,7 +1490,7 @@ const artworkDocuments = useMemo(
 
           {isEditing && (
             <button
-              className="edit-button"
+              className="edit-button action-save"
               type="button"
               disabled={saving || deleting || uploadingDoc || categorizing || calculatingPremium}
               onClick={saveArtwork}

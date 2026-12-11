@@ -54,3 +54,32 @@ export const parsedLot: AuctionLot = {
     url: `${imageUrl(index)}?mode=max&width=2048&height=2048`, label: `Christie's image ${index + 1}`,
   })),
 }
+
+export const onlineOnlySourceUrl =
+  'https://onlineonly.christies.com/s/first-open-post-war-contemporary-art/peter-fischli-b-1952-david-weiss-1946-2012-116/333264'
+
+export function onlineOnlyLotHtml(lotOverrides: Record<string, unknown> = {}) {
+  const components = {
+    header: { data: {} },
+    lots: {
+      data: {
+        lots: [{
+          object_id: '333264', lot_id_txt: '116',
+          title_primary_txt: 'PETER FISCHLI (B. 1952) AND DAVID WEISS (1946-2012)',
+          title_secondary_txt: 'Krähe (Crow)',
+          estimate_visible: true, estimate_on_request: false,
+          estimate_low: '', estimate_high: '', estimate_txt: 'USD 25,000 - USD 35,000',
+          start_date: '2026-12-01T15:00:00.000Z', end_date: '2026-12-15T16:55:00.000Z',
+          lot_assets: [{ asset_type: 'basic', image_url: `${imageUrl(7)}?mode=max` }],
+          ...lotOverrides,
+        }],
+        sale: null,
+      },
+    },
+  }
+  return `<html><script>window.chrComponents = ${JSON.stringify(components)};</script>
+    <chr-lot-header lot_id="333264" sale_event_type="Online Auction" sale_title="First Open | Post-War &amp; Contemporary Art"></chr-lot-header>
+    <chr-accordion-item><div class="chr-accordion-item"><div slot="header" c-id="3.4.4.0"><!--t.3.5.5.0-->Details</div>
+      <div class="content-zone chr-lot-section__accordion--content" slot="content" c-id="3.6.4.1">PETER FISCHLI (B. 1952) AND DAVID WEISS (1946-2012)<br><i>Krähe (Crow)</i><br>cast rubber<br>9 x 15<sup>3</sup>&frasl;<sub>4</sub> x 7 in. (22.9 x 40 x 17.8 cm.)<br>Executed in 1986. This work is from an edition of six.</div>
+    </div></chr-accordion-item></html>`
+}

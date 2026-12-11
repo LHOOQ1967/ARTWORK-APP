@@ -5,8 +5,10 @@ import { buildArtworkFolderPath, deleteDocument, uploadDocument } from '@/lib/sh
 import { annualStandardCommissionRates, STANDARD_RATE, REDUCED_RATE } from '@/lib/commissionRates'
 
 const EDITOR_ROLES = ['Editor', 'Administrator'] as const
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 type BuyerContact = {
+  id: string
   company_name: string | null
   first_name: string | null
   last_name: string | null
@@ -45,12 +47,6 @@ function normalize(value: string | null | undefined) {
     .toLowerCase()
 }
 
-function isCommissionClient(contact: BuyerContact | null) {
-  const companyName = normalize(contact?.company_name)
-  const personName = `${normalize(contact?.first_name)} ${normalize(contact?.last_name)}`.trim()
-  return companyName.includes('florac') || personName === 'leopold meyer'
-}
-
 function commissionCompany(contact: BuyerContact | null) {
   const companyName = normalize(contact?.company_name)
   const personName = `${normalize(contact?.first_name)} ${normalize(contact?.last_name)}`.trim()
@@ -64,7 +60,14 @@ export async function GET(request: NextRequest) {
   if (authorization.response) return authorization.response
 
   const { supabase } = authorization
-  const [artworksResult, fxRatesResult, commissionRatesResult, invoicesResult, correctionInvoicesResult] = await Promise.all([
+  const [
+    artworksResult,
+    fxRatesResult,
+    commissionRatesResult,
+    clientCommissionRatesResult,
+    invoicesResult,
+    correctionInvoicesResult,
+  ] = await Promise.all([
     supabase
       .from('artworks')
       .select(`
@@ -80,8 +83,11 @@ export async function GET(request: NextRequest) {
         auctions,
         sold_hammer,
         auction_currency,
-        buyer:contacts!artworks_buyer_contact_id_fkey(company_name, first_name, last_name),
-        proposedBy:contacts!artworks_proposed_by_id_fkey(company_name, first_name, last_name),
+        buyer:contacts!artworks_buyer_contact_id_fkey(id, company_name, first_name, last_name),
+        proposedBy:contacts!artworks_proposed_by_id_fkey(id, company_name, first_name, last_name),
+        artwork_proposals (
+          contact:contacts!artwork_proposals_contact_id_fkey(id, company_name, first_name, last_name)
+        ),
         artist:artists(first_name, last_name)
       `)
       .eq('status', 'Bought')
@@ -94,6 +100,7 @@ export async function GET(request: NextRequest) {
       .select('rate_date, from_currency, to_currency, rate')
       .eq('to_currency', 'USD'),
     supabase.from('artwork_commission_rates').select('artwork_id, rate'),
+    supabase.from('client_commission_rates').select('buyer_contact_id, rate'),
     supabase.from('artwork_commission_invoices').select('artwork_id, invoiced_at, invoice_url'),
     supabase
       .from('artwork_commission_correction_invoices')
@@ -104,6 +111,7 @@ export async function GET(request: NextRequest) {
     artworksResult.error ??
     fxRatesResult.error ??
     commissionRatesResult.error ??
+    clientCommissionRatesResult.error ??
     invoicesResult.error ??
     correctionInvoicesResult.error
   if (error) {
@@ -113,14 +121,21 @@ export async function GET(request: NextRequest) {
 
   const artworks = (artworksResult.data ?? []).filter((artwork) => {
     const buyer = Array.isArray(artwork.buyer) ? artwork.buyer[0] : artwork.buyer
-    return isCommissionClient(buyer ?? null)
+    return buyer != null
   })
   const fxRates = fxRatesResult.data ?? []
   const commissionRates = commissionRatesResult.data ?? []
+  const clientCommissionRates = clientCommissionRatesResult.data ?? []
   const invoices = invoicesResult.data ?? []
   const correctionInvoices = correctionInvoicesResult.data ?? []
   const ratesByArtworkId = new Map(
     commissionRates.map((commissionRate) => [commissionRate.artwork_id, Number(commissionRate.rate)])
+  )
+  const ratesByBuyerContactId = new Map(
+    clientCommissionRates.map((commissionRate) => [
+      commissionRate.buyer_contact_id,
+      Number(commissionRate.rate),
+    ])
   )
   const fxRatesByKey = new Map(
     fxRates.map((fxRate) => [
@@ -139,8 +154,13 @@ export async function GET(request: NextRequest) {
   const initialCommissionAmounts: Record<string, number> = {}
   const correctionInvoiceDates: Record<string, string> = {}
 
-  for (const year of new Set(artworks.map((artwork) => artwork.date_acquisition.slice(0, 4)))) {
-    const annualArtworks = artworks
+  const historicalArtworks = artworks.filter((artwork) => {
+    const buyer = Array.isArray(artwork.buyer) ? artwork.buyer[0] : artwork.buyer
+    return commissionCompany(buyer ?? null) !== null
+  })
+
+  for (const year of new Set(historicalArtworks.map((artwork) => artwork.date_acquisition.slice(0, 4)))) {
+    const annualArtworks = historicalArtworks
       .filter((artwork) => artwork.date_acquisition.slice(0, 4) === year)
       .sort((first, second) => first.date_acquisition.localeCompare(second.date_acquisition))
     const standardRates = annualStandardCommissionRates(annualArtworks.map(artwork => {
@@ -154,21 +174,28 @@ export async function GET(request: NextRequest) {
         id: artwork.id,
         acquisitionDate: artwork.date_acquisition,
         purchaseUsd: conversionRate === null ? null : Number(artwork.cost_amount) * conversionRate,
-        exceptionalRate: ratesByArtworkId.get(artwork.id) ?? null,
+        exceptionalRate:
+          ratesByArtworkId.get(artwork.id) ??
+          ratesByBuyerContactId.get(
+            (Array.isArray(artwork.buyer) ? artwork.buyer[0] : artwork.buyer)?.id ?? ''
+          ) ??
+          null,
         invoicedAt: invoicesByArtworkId.get(artwork.id) ?? null,
       }
     }))
 
     for (const artwork of annualArtworks) {
       const exceptionalRate = ratesByArtworkId.get(artwork.id)
-      const standardRate = standardRates.get(artwork.id)!
-      const appliedRate = exceptionalRate ?? standardRate
-      const commissionBase = artwork.auctions ? artwork.sold_hammer : artwork.cost_amount
       const buyer = Array.isArray(artwork.buyer) ? artwork.buyer[0] : artwork.buyer
+      const clientRate = ratesByBuyerContactId.get(buyer?.id ?? '')
+      const standardRate = standardRates.get(artwork.id)!
+      const appliedRate = exceptionalRate ?? clientRate ?? standardRate
+      const commissionBase = artwork.auctions ? artwork.sold_hammer : artwork.cost_amount
       const company = commissionCompany(buyer ?? null)
       const correctionInvoice =
         company !== null &&
         exceptionalRate === undefined &&
+        clientRate === undefined &&
         appliedRate === STANDARD_RATE &&
         invoicesByArtworkId.get(artwork.id) &&
         correctionInvoicesByKey.get(`${year}:${company}`)
@@ -188,10 +215,25 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  for (const artwork of artworks) {
+    if (Object.hasOwn(calculatedCommissions, artwork.id)) continue
+    const buyer = Array.isArray(artwork.buyer) ? artwork.buyer[0] : artwork.buyer
+    const appliedRate =
+      ratesByArtworkId.get(artwork.id) ??
+      ratesByBuyerContactId.get(buyer?.id ?? '') ??
+      null
+    const commissionBase = artwork.auctions ? artwork.sold_hammer : artwork.cost_amount
+    calculatedCommissions[artwork.id] =
+      commissionBase === null || appliedRate === null
+        ? null
+        : Number(commissionBase) * appliedRate
+  }
+
   return NextResponse.json({
     artworks,
     fxRates,
     commissionRates,
+    clientCommissionRates,
     invoices,
     correctionInvoices,
     calculatedCommissions,
@@ -205,8 +247,55 @@ export async function PUT(request: NextRequest) {
   if (authorization.response) return authorization.response
 
   const body = await request.json()
+  const buyerContactId = body?.buyerContactId
   const artworkId = body?.artworkId
   const rate = body?.rate
+
+  if (typeof buyerContactId === 'string') {
+    if (rate === null) {
+      const { error } = await authorization.supabase
+        .from('client_commission_rates')
+        .delete()
+        .eq('buyer_contact_id', buyerContactId)
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 })
+      }
+    } else {
+      const numericRate = typeof rate === 'number' ? rate : Number(rate)
+      if (!Number.isFinite(numericRate) || numericRate < 0 || numericRate > 1) {
+        return NextResponse.json(
+          { error: 'The client commission rate must be between 0% and 100%.' },
+          { status: 400 }
+        )
+      }
+
+      const { error } = await authorization.supabase
+        .from('client_commission_rates')
+        .upsert(
+          {
+            buyer_contact_id: buyerContactId,
+            rate: numericRate,
+            updated_by: authorization.userId,
+          },
+          { onConflict: 'buyer_contact_id' }
+        )
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 })
+      }
+    }
+
+    await logAuditEvent({
+      actorId: authorization.userId,
+      action: 'client_commission_rate_update',
+      outcome: 'success',
+      subjectType: 'contact',
+      subjectId: buyerContactId,
+    })
+
+    return NextResponse.json({ success: true })
+  }
 
   if (typeof artworkId !== 'string') {
     return NextResponse.json({ error: 'Œuvre invalide.' }, { status: 400 })
@@ -346,15 +435,24 @@ export async function POST(request: NextRequest) {
   }
 
   const isArtworkInvoice = body?.kind === 'artwork' && typeof body.artworkId === 'string'
+  const isRecipientInvoice = body?.kind === 'recipient' &&
+    typeof body.artworkId === 'string' && UUID.test(body.artworkId) &&
+    typeof body.contactId === 'string' && UUID.test(body.contactId)
   const isCorrectionInvoice = body?.kind === 'correction' &&
     typeof body.calendarYear === 'number' && Number.isInteger(body.calendarYear) &&
     body.calendarYear >= 2000 && body.calendarYear <= 2100 &&
     (body.company === 'Florac' || body.company === 'Léopold Meyer')
   const commissionAmount = Number(body?.commissionAmount)
   let artworkCommissions: CorrectedCommission[] = []
-  if (isArtworkInvoice) {
+  if (isArtworkInvoice || isRecipientInvoice) {
     if (!Number.isFinite(commissionAmount) || commissionAmount < 0) {
       return NextResponse.json({ error: 'Invalid commission amount.' }, { status: 400 })
+    }
+    if (isRecipientInvoice && (
+      typeof body.commissionCurrency !== 'string' ||
+      !/^[A-Z]{3}$/.test(body.commissionCurrency)
+    )) {
+      return NextResponse.json({ error: 'Invalid commission currency.' }, { status: 400 })
     }
   } else if (isCorrectionInvoice) {
     const corrections: unknown = body.artworkCommissions
@@ -385,7 +483,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (file instanceof File) {
-    const artworkIds = isArtworkInvoice
+    const artworkIds = isArtworkInvoice || isRecipientInvoice
       ? [String(body.artworkId)]
       : [...new Set(artworkCommissions.map(item => item.artworkId))]
     if (!artworkIds.length) {
@@ -422,7 +520,11 @@ export async function POST(request: NextRequest) {
       id: crypto.randomUUID(),
       artwork_id: artworkId,
       document_type: 'link',
-      label: isArtworkInvoice ? 'Facture Commission' : `Commission correction invoice ${body.calendarYear}`,
+      label: isArtworkInvoice
+        ? 'Facture Commission'
+        : isRecipientInvoice
+          ? 'Recipient commission invoice'
+          : `Commission correction invoice ${body.calendarYear}`,
       visibility: 'all_clients',
       recipient_contact_id: null,
       link_category: 'general',
@@ -447,15 +549,31 @@ export async function POST(request: NextRequest) {
     invoiceUrl = `/api/documents/${documentIds[0]}/open`
   }
 
-  const { error } = isArtworkInvoice
-    ? await authorization.supabase.rpc('record_artwork_commission_invoice', {
+  const recipientInvoice = isRecipientInvoice
+    ? {
+        artwork_id: body.artworkId as string,
+        contact_id: body.contactId as string,
+        invoiced_at: invoicedAt,
+        invoice_url: invoiceUrl ?? null,
+        commission_amount: commissionAmount,
+        commission_currency: body.commissionCurrency as string,
+        created_by: authorization.userId,
+      }
+    : null
+  const { error } = isRecipientInvoice
+    ? await authorization.supabase.from('recipient_commission_invoices').upsert(
+        recipientInvoice!,
+        { onConflict: 'artwork_id,contact_id' }
+      )
+    : isArtworkInvoice
+      ? await authorization.supabase.rpc('record_artwork_commission_invoice', {
         p_artwork_id: body.artworkId,
         p_invoiced_at: invoicedAt,
         p_invoice_url: invoiceUrl,
         p_commission_amount: commissionAmount,
         p_created_by: authorization.userId,
       })
-    : await authorization.supabase.rpc('record_artwork_commission_correction_invoice', {
+      : await authorization.supabase.rpc('record_artwork_commission_correction_invoice', {
         p_calendar_year: body.calendarYear,
         p_company: body.company,
         p_invoiced_at: invoicedAt,
@@ -470,15 +588,26 @@ export async function POST(request: NextRequest) {
     await cleanupUpload()
     return NextResponse.json({ error: error.message }, { status: 400 })
   }
-  return NextResponse.json(isArtworkInvoice
-    ? {
+  if (isRecipientInvoice) {
+    await logAuditEvent({
+      actorId: authorization.userId,
+      action: 'recipient_commission_invoice_update',
+      outcome: 'success',
+      subjectType: 'artwork',
+      subjectId: body.artworkId as string,
+    })
+  }
+  return NextResponse.json(isRecipientInvoice
+    ? { recipientInvoice }
+    : isArtworkInvoice
+      ? {
       invoice: {
         artwork_id: body.artworkId,
         invoiced_at: invoicedAt,
         invoice_url: invoiceUrl ?? null,
       },
     }
-    : {
+      : {
       correctionInvoice: {
         calendar_year: body.calendarYear,
         company: body.company,
@@ -493,6 +622,30 @@ export async function DELETE(request: NextRequest) {
   if (authorization.response) return authorization.response
 
   const body = await request.json()
+
+  if (
+    body?.kind === 'recipient' &&
+    typeof body.artworkId === 'string' && UUID.test(body.artworkId) &&
+    typeof body.contactId === 'string' && UUID.test(body.contactId)
+  ) {
+    const { error } = await authorization.supabase
+      .from('recipient_commission_invoices')
+      .delete()
+      .eq('artwork_id', body.artworkId)
+      .eq('contact_id', body.contactId)
+    if (error) {
+      console.error('DELETE RECIPIENT COMMISSION INVOICE ERROR:', error)
+      return NextResponse.json({ error: 'Unable to delete the recipient invoice.' }, { status: 500 })
+    }
+    await logAuditEvent({
+      actorId: authorization.userId,
+      action: 'recipient_commission_invoice_delete',
+      outcome: 'success',
+      subjectType: 'artwork',
+      subjectId: body.artworkId,
+    })
+    return NextResponse.json({ success: true })
+  }
 
   if (body?.kind === 'artwork' && typeof body.artworkId === 'string') {
     const { error } = await authorization.supabase

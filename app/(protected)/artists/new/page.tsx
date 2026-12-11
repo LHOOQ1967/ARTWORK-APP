@@ -242,7 +242,7 @@ export default function NewArtistPage() {
             Cancel
           </button>
 
-        <button type="button" onClick={handleSubmit} disabled={loading} className="entity-form-primary-button">
+        <button type="button" onClick={handleSubmit} disabled={loading} className="entity-form-primary-button action-save">
           {loading ? 'Saving…' : 'Save'}
         </button>
         </div>

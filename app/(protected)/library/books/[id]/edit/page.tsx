@@ -729,8 +729,8 @@ export default function EditLibraryBookPage() {
 
       <div className="no-print" style={floatingActionBarStyle}>
         <button type="button" className="edit-button" onClick={() => router.back()}>Cancel</button>
-        <button type="button" className="edit-button edit-button-danger" disabled={sessionLoading || !canWrite || saving || deleting} onClick={handleDelete}>{deleting ? 'Deleting…' : 'Delete'}</button>
-        <button type="submit" form="library-book-edit-form" className="edit-button" disabled={sessionLoading || !canWrite || saving}>{saving ? 'Saving…' : 'Save'}</button>
+        <button type="button" className="edit-button edit-button-danger action-delete" disabled={sessionLoading || !canWrite || saving || deleting} onClick={handleDelete}>{deleting ? 'Deleting…' : 'Delete'}</button>
+        <button type="submit" form="library-book-edit-form" className="edit-button action-save" disabled={sessionLoading || !canWrite || saving}>{saving ? 'Saving…' : 'Save'}</button>
       </div>
 
       <section className="rounded border bg-white p-5">
@@ -907,7 +907,7 @@ export default function EditLibraryBookPage() {
                       <span>{link.label}</span>
                       <div className="flex gap-2">
                         <button type="button" className="rounded border px-2 py-1" disabled={sessionLoading || !canWrite} onClick={() => setDefaultAuthor(link.author_id)}>{link.is_default ? 'Default' : 'Set default'}</button>
-                        <button type="button" className="rounded border px-2 py-1" disabled={sessionLoading || !canWrite} onClick={() => removeAuthor(link.author_id)}>Remove</button>
+                        <button type="button" className="rounded border px-2 py-1 action-delete" disabled={sessionLoading || !canWrite} onClick={() => removeAuthor(link.author_id)}>Remove</button>
                       </div>
                     </div>
                   ))}
@@ -940,7 +940,7 @@ export default function EditLibraryBookPage() {
                       <span>{link.label}</span>
                       <div className="flex gap-2">
                         <button type="button" className="rounded border px-2 py-1" disabled={sessionLoading || !canWrite} onClick={() => setDefaultArtist(index)}>{link.is_default ? 'Default' : 'Set default'}</button>
-                        <button type="button" className="rounded border px-2 py-1" disabled={sessionLoading || !canWrite} onClick={() => removeArtist(index)}>Remove</button>
+                        <button type="button" className="rounded border px-2 py-1 action-delete" disabled={sessionLoading || !canWrite} onClick={() => removeArtist(index)}>Remove</button>
                       </div>
                     </div>
                   ))}

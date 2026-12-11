@@ -12,11 +12,11 @@ function idOrNull(value: unknown): string | null | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-type Result = Record<string, string | null>
+type Result = Record<string, string | boolean | null>
 
 function collect(
   body: Record<string, unknown> | null,
-  fields: Record<string, (value: unknown) => string | null | undefined>,
+  fields: Record<string, (value: unknown) => string | boolean | null | undefined>,
   required: string[]
 ): Result | null {
   if (!body) return null
@@ -65,6 +65,10 @@ export function parseTransportInput(body: Record<string, unknown> | null, isCrea
       transport_date: dateOrNull,
       arrival_date: dateOrNull,
       notes: text,
+      has_crate: (value) => value === null || typeof value === 'boolean' ? value : undefined,
+      crate_dimensions: text,
+      is_framed: (value) => value === null || typeof value === 'boolean' ? value : undefined,
+      framed_dimensions: text,
       final_invoice_pdf_url: httpUrl,
     },
     isCreate ? ['artwork_id'] : []
@@ -91,7 +95,7 @@ export function parseQuoteInput(body: Record<string, unknown> | null, isCreate: 
   )
   if (!result || !body) return null
 
-  const out: Record<string, string | number | null> = { ...result }
+  const out: Record<string, string | number | boolean | null> = { ...result }
   if ('amount' in body || isCreate) {
     const raw = body.amount
     if (raw === null || raw === '' || raw === undefined) {

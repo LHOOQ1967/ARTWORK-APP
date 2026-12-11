@@ -123,7 +123,7 @@ export function SortableImage({
 
       {/* ✅ DELETE */}
       {isEditing && (
-        <button
+        <button className="action-delete action-icon-only" aria-label="Delete image"
         
   onClick={(e) => {
     e.stopPropagation()
@@ -144,9 +144,7 @@ export function SortableImage({
             lineHeight: '24px',
           }}
           title="Delete image"
-        >
-          ×
-        </button>
+        ></button>
       )}
     </div>
   )

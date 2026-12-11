@@ -6,6 +6,7 @@ import { formatDisplayDate } from "@/lib/displayDate";
 
 import React, { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx-js-style";
+import { excelPageMargins } from "@/lib/excelPageMargins";
 import { supabase } from "@/lib/supabaseBrowser";
 import { privateImageUrl } from "@/lib/privateImageUrl";
 import { useClientFilter } from "@/contexts/ClientFilterContext";
@@ -654,6 +655,7 @@ export default function BoughtInventoryPage() {
       ...totalRows,
     ]);
 
+    worksheet["!margins"] = { ...excelPageMargins };
     worksheet["!cols"] = [
       { wch: 14.36 },
       { wch: 11 },

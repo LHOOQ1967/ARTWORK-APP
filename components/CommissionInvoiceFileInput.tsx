@@ -65,7 +65,7 @@ export default function CommissionInvoiceFileInput({
         {file && (
           <>
             <span className="max-w-32 truncate" title={file.name}>{file.name}</span>
-            <button
+            <button className="action-delete action-icon-only"
               type="button"
               aria-label={`Remove selected file ${file.name}`}
               disabled={disabled}
@@ -73,7 +73,7 @@ export default function CommissionInvoiceFileInput({
                 setError('')
                 onChange(undefined)
               }}
-            >x</button>
+            ></button>
           </>
         )}
       </div>

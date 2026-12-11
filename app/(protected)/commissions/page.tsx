@@ -4,18 +4,34 @@ import { formatArtworkYears } from '@/lib/artworkYears'
 import { formatDisplayDate } from '@/lib/displayDate'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { printCommissionCorrections } from '@/lib/printCommissionCorrections'
 import * as XLSX from 'xlsx-js-style'
+import { excelPageMargins } from '@/lib/excelPageMargins'
 import { fetchWithAuth } from '@/lib/fetchWithAuth'
 import { useClientFilter } from '@/contexts/ClientFilterContext'
 import CommissionInvoiceFileInput from '@/components/CommissionInvoiceFileInput'
-import { annualStandardCommissionRates, THRESHOLD_USD, STANDARD_RATE, REDUCED_RATE } from '@/lib/commissionRates'
+import {
+  annualStandardCommissionRates,
+  calculateScheduledCommissions,
+  convertCommissionCurrency,
+  THRESHOLD_USD,
+  STANDARD_RATE,
+  REDUCED_RATE,
+  type CommissionSchedule,
+} from '@/lib/commissionRates'
 
-type Company = 'Florac' | 'Léopold Meyer'
+type LegacyCompany = 'Florac' | 'Léopold Meyer'
 
 const DISPLAY_CURRENCIES = ['USD', 'GBP', 'EUR'] as const
+
+type Contact = {
+  id: string
+  company_name: string | null
+  first_name: string | null
+  last_name: string | null
+}
 
 type Artwork = {
   id: string
@@ -29,16 +45,9 @@ type Artwork = {
   auctions: boolean | null
   sold_hammer: number | null
   auction_currency: string | null
-  buyer: {
-    company_name: string | null
-    first_name: string | null
-    last_name: string | null
-  } | null
-  proposedBy: {
-    company_name: string | null
-    first_name: string | null
-    last_name: string | null
-  } | null
+  buyer: Contact | null
+  proposedBy: Contact | null
+  artwork_proposals: { contact: Contact | null }[]
   artist: { first_name: string | null; last_name: string | null } | null
 }
 
@@ -54,26 +63,59 @@ type CommissionRate = {
   rate: number
 }
 
+type ClientCommissionRate = {
+  buyer_contact_id: string
+  rate: number
+}
+
 type Invoice = {
   artwork_id: string
   invoiced_at: string
   invoice_url: string | null
 }
 
+type RecipientSchedule = Omit<CommissionSchedule, 'effectiveFrom'> & {
+  contact_id: string
+  calendar_year: number
+  effective_from: string
+}
+
+type RecipientOverride = {
+  artwork_id: string
+  contact_id: string
+  rate: number
+}
+
+type RecipientInvoice = {
+  artwork_id: string
+  contact_id: string
+  invoiced_at: string
+  invoice_url: string | null
+  commission_amount: number
+  commission_currency: string
+}
+
 type CorrectionInvoice = {
   calendar_year: number
-  company: Company
+  company: LegacyCompany
   invoiced_at: string
   invoice_url: string | null
 }
 
 type CommissionRow = Artwork & {
-  company: Company
+  recipient: Contact | null
+  recipientContactId: string | null
+  invoiceKey: string
+  legacyInvoice: boolean
+  company: string
+  buyerContactId: string
+  legacyCompany: LegacyCompany | null
   year: string
   purchaseUsd: number | null
+  clientRate: number | null
   exceptionalRate: number | null
-  standardRate: number
-  appliedRate: number
+  standardRate: number | null
+  appliedRate: number | null
   commissionBase: number | null
   commissionCurrency: string
   commissionBaseUsd: number | null
@@ -93,7 +135,7 @@ function normalize(value: string | null | undefined) {
     .toLowerCase()
 }
 
-function companyForArtwork(artwork: Artwork): Company | null {
+function companyForArtwork(artwork: Artwork): LegacyCompany | null {
   const company = normalize(artwork.buyer?.company_name)
   const buyerName = `${normalize(artwork.buyer?.first_name)} ${normalize(
     artwork.buyer?.last_name
@@ -116,15 +158,59 @@ function formatMoney(value: number | null, currency: string) {
   return value === null ? '—' : `${currency} ${formatNumber(value)}`
 }
 
-function totalsByCurrencyWithDefaults(totals: Record<string, number>) {
+function totalsByCurrencyWithDefaults(totals: Record<string, number | null>) {
   const preferred = DISPLAY_CURRENCIES.map(
-    (currency) => [currency, totals[currency] ?? 0] as const
+    (currency) => [currency, Object.hasOwn(totals, currency) ? totals[currency] : 0] as const
   )
   const others = Object.entries(totals).filter(
     ([currency]) =>
       !DISPLAY_CURRENCIES.includes(currency as (typeof DISPLAY_CURRENCIES)[number])
   )
   return [...preferred, ...others]
+}
+
+function commissionTotalsByCurrency(
+  rows: CommissionRow[],
+  amountForRow: (row: CommissionRow) => number | null = (row) => row.commission
+) {
+  const totals = rows.reduce<Record<string, number | null>>((result, row) => {
+    const previous = Object.hasOwn(result, row.commissionCurrency) ? result[row.commissionCurrency] : 0
+    const amount = amountForRow(row)
+    result[row.commissionCurrency] = previous === null || amount === null ? null : previous + amount
+    return result
+  }, {})
+  return totalsByCurrencyWithDefaults(totals)
+}
+
+function commissionTotalUsd(
+  rows: CommissionRow[],
+  amountForRow: (row: CommissionRow) => number | null = (row) => row.commissionUsd
+) {
+  return rows.reduce<number | null>((total, row) => {
+    const amount = amountForRow(row)
+    return total === null || amount === null ? null : total + amount
+  }, 0)
+}
+
+function combineCurrencyTotals(
+  first: readonly (readonly [string, number | null])[],
+  second: readonly (readonly [string, number | null])[],
+  secondMultiplier = 1
+) {
+  const totals: Record<string, number | null> = {}
+  for (const [currency, amount] of first) totals[currency] = amount
+  for (const [currency, amount] of second) {
+    const previous = Object.hasOwn(totals, currency) ? totals[currency] : 0
+    totals[currency] = previous === null || amount === null ? null : previous + amount * secondMultiplier
+  }
+  return totalsByCurrencyWithDefaults(totals)
+}
+
+function addTotals(...amounts: (number | null)[]) {
+  return amounts.reduce<number | null>(
+    (total, amount) => total === null || amount === null ? null : total + amount,
+    0
+  )
 }
 
 function formatDate(value: string) {
@@ -141,7 +227,56 @@ function titleLabel(artwork: Artwork) {
   return [artwork.title, formatArtworkYears(artwork.year_execution, artwork.year_execution_start)].filter(Boolean).join(', ')
 }
 
-function contactLabel(contact: Artwork['proposedBy']) {
+function contactLabel(contact: Contact | null) {
+  return (
+    contact?.company_name ||
+    [contact?.first_name, contact?.last_name].filter(Boolean).join(' ') ||
+    '—'
+  )
+}
+
+function proposedToContacts(artwork: Artwork) {
+  const contacts = new Map<string, Contact>()
+  for (const proposal of artwork.artwork_proposals) {
+    if (proposal.contact) contacts.set(proposal.contact.id, proposal.contact)
+  }
+  return [...contacts.values()]
+}
+
+function recipientKey(artworkId: string, contactId: string) {
+  return `${artworkId}:${contactId}`
+}
+
+function uniqueLegacyInvoiceRows<T extends { id: string; legacyInvoice: boolean }>(rows: T[]) {
+  const seen = new Set<string>()
+  return rows.filter((row) => {
+    if (!row.legacyInvoice) return true
+    if (seen.has(row.id)) return false
+    seen.add(row.id)
+    return true
+  })
+}
+
+function invoicedRateCategory(row: CommissionRow): 'first' | 'second' | 'special' | 'unknown' {
+  const rate = row.appliedRate
+  if (rate === null || !Number.isFinite(rate)) return 'unknown'
+  const isFirstRate = Math.abs(rate - STANDARD_RATE) < 1e-10
+  const isSecondRate = Math.abs(rate - REDUCED_RATE) < 1e-10
+  const isSpecialRate = row.exceptionalRate !== null || row.clientRate !== null
+  const isSeptieme = row.legacyInvoice
+    ? proposedToContacts(row).some((contact) => normalize(contact.company_name).trim() === 'septieme')
+    : normalize(row.recipient?.company_name).trim() === 'septieme'
+  const isSeptieme2026SecondRate =
+    row.year === '2026' && isSeptieme && isSecondRate
+
+  if (isSeptieme2026SecondRate) return 'second'
+  if (isSpecialRate) return 'special'
+  if (isFirstRate) return 'first'
+  if (isSecondRate) return 'second'
+  return 'special'
+}
+
+function buyerLabel(contact: Artwork['buyer']) {
   return (
     contact?.company_name ||
     [contact?.first_name, contact?.last_name].filter(Boolean).join(' ') ||
@@ -159,7 +294,7 @@ function rateToUsd(
   return ratesByKey.get(`${isoDate}:${currency}:USD`) ?? null
 }
 
-function exportWorkbook(rows: CommissionRow[], year: string, company: Company | 'Toutes') {
+function exportWorkbook(rows: CommissionRow[], year: string, groupLabel: string) {
   const commissionTotals = Object.entries(
     rows.reduce<Record<string, number>>((totals, row) => {
       totals[row.commissionCurrency] =
@@ -168,7 +303,7 @@ function exportWorkbook(rows: CommissionRow[], year: string, company: Company | 
     }, {})
   )
   const worksheet = XLSX.utils.aoa_to_sheet([
-    [`Blondeau & Cie commissions — ${company === 'Toutes' ? 'All companies' : company} — ${year}`],
+    [`Blondeau & Cie commissions — ${groupLabel} — ${year}`],
     [],
     [
       'Purchase date',
@@ -176,7 +311,7 @@ function exportWorkbook(rows: CommissionRow[], year: string, company: Company | 
       'Artist',
       'Title',
       'Medium',
-      'Proposed by',
+      'Proposed to',
       'Purchase price',
       'Currency',
       'Purchase price USD',
@@ -195,7 +330,7 @@ function exportWorkbook(rows: CommissionRow[], year: string, company: Company | 
       artistLabel(row),
       titleLabel(row),
       row.medium ?? '',
-      contactLabel(row.proposedBy),
+      row.recipient ? contactLabel(row.recipient) : '',
       row.cost_amount,
       row.cost_currency,
       row.purchaseUsd ?? '',
@@ -234,6 +369,7 @@ function exportWorkbook(rows: CommissionRow[], year: string, company: Company | 
     ]),
   ])
 
+  worksheet['!margins'] = { ...excelPageMargins }
   worksheet['!cols'] = [
     { wch: 12 },
     { wch: 16 },
@@ -270,7 +406,7 @@ function exportWorkbook(rows: CommissionRow[], year: string, company: Company | 
 
   const workbook = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Commissions')
-  const companyFileLabel = company === 'Toutes' ? 'all' : company.toLowerCase().replace('é', 'e')
+  const companyFileLabel = groupLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')
   XLSX.writeFile(workbook, `commissions-${companyFileLabel}-${year}.xlsx`)
 }
 
@@ -279,23 +415,25 @@ export default function CommissionsPage() {
   const [artworks, setArtworks] = useState<Artwork[]>([])
   const [fxRates, setFxRates] = useState<FxRate[]>([])
   const [exceptionalRates, setExceptionalRates] = useState<Record<string, number>>({})
+  const [clientCommissionRates, setClientCommissionRates] = useState<Record<string, number>>({})
+  const [recipientSchedules, setRecipientSchedules] = useState<RecipientSchedule[]>([])
+  const [recipientOverrides, setRecipientOverrides] = useState<RecipientOverride[]>([])
+  const [recipientInvoices, setRecipientInvoices] = useState<RecipientInvoice[]>([])
   const [invoices, setInvoices] = useState<Record<string, Invoice>>({})
   const [correctionInvoices, setCorrectionInvoices] = useState<Record<string, CorrectionInvoice>>({})
   const [year, setYear] = useState('')
-  const [company, setCompany] = useState<Company | 'Toutes'>('Toutes')
-  const [draftRates, setDraftRates] = useState<Record<string, string>>({})
+  const [proposedToId, setProposedToId] = useState('all')
   const [loading, setLoading] = useState(true)
-  const [savingId, setSavingId] = useState<string | null>(null)
   const [savingInvoiceId, setSavingInvoiceId] = useState<string | null>(null)
   const [draftInvoiceDates, setDraftInvoiceDates] = useState<Record<string, string>>({})
   const [draftInvoiceFiles, setDraftInvoiceFiles] = useState<Record<string, File | undefined>>({})
   const [draftCorrectionDates, setDraftCorrectionDates] = useState<Record<string, string>>({})
   const [draftCorrectionFiles, setDraftCorrectionFiles] = useState<Record<string, File | undefined>>({})
-  const [shownCorrectionCompanies, setShownCorrectionCompanies] = useState<Company[]>([])
+  const [shownCorrectionCompanies, setShownCorrectionCompanies] = useState<LegacyCompany[]>([])
   const [draftFxRates, setDraftFxRates] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
-  const [printingCorrectionCompany, setPrintingCorrectionCompany] = useState<Company | null>(null)
-  const correctionTables = useRef<Partial<Record<Company, HTMLTableElement>>>({})
+  const [printingCorrectionCompany, setPrintingCorrectionCompany] = useState<LegacyCompany | null>(null)
+  const correctionTables = useRef<Partial<Record<LegacyCompany, HTMLTableElement>>>({})
   const commissionsTable = useRef<HTMLTableElement>(null)
   const [printingCommissions, setPrintingCommissions] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -307,7 +445,7 @@ export default function CommissionsPage() {
     try {
       await printCommissionCorrections(
         commissionsTable.current,
-        `Commissions — ${company === 'Toutes' ? 'All companies' : company} — ${calendarYear}`,
+        `Commissions — ${selectedRecipientLabel} — ${calendarYear}`,
         true
       )
     } catch (printError) {
@@ -317,7 +455,7 @@ export default function CommissionsPage() {
     }
   }
 
-  async function printCorrections(correctionCompany: Company, calendarYear: string) {
+  async function printCorrections(correctionCompany: LegacyCompany, calendarYear: string) {
     flushSync(() => setPrintingCorrectionCompany(correctionCompany))
     try {
       const table = correctionTables.current[correctionCompany]
@@ -364,27 +502,45 @@ export default function CommissionsPage() {
     }
 
     async function loadData() {
-      const response = await fetchWithAuth('/api/commissions', { signal: controller.signal })
+      const [response, scheduleResponse] = await Promise.all([
+        fetchWithAuth('/api/commissions', { signal: controller.signal }),
+        fetchWithAuth('/api/commission-schedules', { signal: controller.signal }),
+      ])
       if (cancelled || controller.signal.aborted) return
-      if (!response.headers.get('content-type')?.includes('application/json')) {
+      if (!response.headers.get('content-type')?.includes('application/json') ||
+          !scheduleResponse.headers.get('content-type')?.includes('application/json')) {
         throw new Error(`Unable to load commissions: the server returned an unexpected response (HTTP ${response.status}).`)
       }
       const payload = (await response.json()) as {
         artworks?: Artwork[]
         fxRates?: FxRate[]
         commissionRates?: CommissionRate[]
+        clientCommissionRates?: ClientCommissionRate[]
         invoices?: Invoice[]
         correctionInvoices?: CorrectionInvoice[]
+        error?: string
+      }
+      const schedulePayload = (await scheduleResponse.json()) as {
+        schedules?: RecipientSchedule[]
+        overrides?: RecipientOverride[]
+        invoices?: RecipientInvoice[]
         error?: string
       }
       if (cancelled || controller.signal.aborted) return
 
       if (!response.ok) {
         throw new Error(payload.error ?? `Unable to load commissions (HTTP ${response.status}).`)
-      } else {
+      }
+      if (!scheduleResponse.ok) {
+        throw new Error(schedulePayload.error ?? `Unable to load commission schedules (HTTP ${scheduleResponse.status}).`)
+      }
+      {
         if (!payload || !Array.isArray(payload.artworks) || !Array.isArray(payload.fxRates) ||
             !Array.isArray(payload.commissionRates) || !Array.isArray(payload.invoices) ||
-            !Array.isArray(payload.correctionInvoices)) {
+            !Array.isArray(payload.clientCommissionRates) ||
+            !Array.isArray(payload.correctionInvoices) ||
+            !schedulePayload || !Array.isArray(schedulePayload.schedules) ||
+            !Array.isArray(schedulePayload.overrides) || !Array.isArray(schedulePayload.invoices)) {
           throw new Error('Unable to load commissions: the server returned invalid commission data.')
         }
         setArtworks(payload.artworks ?? [])
@@ -397,6 +553,17 @@ export default function CommissionsPage() {
             ])
           )
         )
+        setClientCommissionRates(
+          Object.fromEntries(
+            (payload.clientCommissionRates ?? []).map((commissionRate) => [
+              commissionRate.buyer_contact_id,
+              Number(commissionRate.rate),
+            ])
+          )
+        )
+        setRecipientSchedules(schedulePayload.schedules)
+        setRecipientOverrides(schedulePayload.overrides)
+        setRecipientInvoices(schedulePayload.invoices)
         setInvoices(
           Object.fromEntries(
             (payload.invoices ?? []).map((invoice) => [invoice.artwork_id, invoice])
@@ -431,6 +598,22 @@ export default function CommissionsPage() {
 
   const selectedYear = year || years[0] || String(new Date().getFullYear())
 
+  const recipientOptions = useMemo(() => {
+    const options = new Map<string, string>()
+    for (const artwork of artworks) {
+      for (const contact of proposedToContacts(artwork)) {
+        options.set(contact.id, contactLabel(contact))
+      }
+    }
+    return [...options].map(([id, label]) => ({ id, label }))
+      .sort((first, second) => first.label.localeCompare(second.label))
+  }, [artworks])
+
+  const selectedRecipientLabel =
+    proposedToId === 'all'
+      ? 'All recipients'
+      : recipientOptions.find((option) => option.id === proposedToId)?.label ?? 'Recipient'
+
   const annualRows = useMemo(() => {
     const ratesByKey = new Map(
       fxRates.map((rate) => [
@@ -441,9 +624,11 @@ export default function CommissionsPage() {
     const rateByArtworkId = exceptionalRates
     const annualArtworks = artworks
       .map((artwork) => {
+        if (artwork.date_acquisition.slice(0, 4) !== selectedYear) return null
+        if (!artwork.buyer?.id) return null
         const artworkCompany = companyForArtwork(artwork)
-        if (!artworkCompany || artwork.date_acquisition.slice(0, 4) !== selectedYear) return null
         const exceptionalRate = rateByArtworkId[artwork.id] ?? null
+        const clientRate = clientCommissionRates[artwork.buyer.id] ?? null
         const conversionRate = rateToUsd(
           artwork.cost_currency,
           artwork.date_acquisition,
@@ -451,9 +636,12 @@ export default function CommissionsPage() {
         )
         return {
           ...artwork,
-          company: artworkCompany,
+          company: buyerLabel(artwork.buyer),
+          buyerContactId: artwork.buyer.id,
+          legacyCompany: artworkCompany,
           year: selectedYear,
           purchaseUsd: conversionRate === null ? null : artwork.cost_amount * conversionRate,
+          clientRate,
           exceptionalRate,
         }
       })
@@ -461,16 +649,17 @@ export default function CommissionsPage() {
 
     const orderedArtworks = annualArtworks
       .sort((first, second) => first.date_acquisition.localeCompare(second.date_acquisition))
-    const standardRates = annualStandardCommissionRates(orderedArtworks.map(artwork => ({
+    const historicalArtworks = orderedArtworks.filter((artwork) => artwork.legacyCompany !== null)
+    const standardRates = annualStandardCommissionRates(historicalArtworks.map(artwork => ({
       id: artwork.id,
       acquisitionDate: artwork.date_acquisition,
       purchaseUsd: artwork.purchaseUsd,
-      exceptionalRate: artwork.exceptionalRate,
+      exceptionalRate: artwork.exceptionalRate ?? artwork.clientRate,
       invoicedAt: invoices[artwork.id]?.invoiced_at ?? null,
     })))
     return orderedArtworks.map((artwork) => {
-        const standardRate = standardRates.get(artwork.id)!
-        const appliedRate = artwork.exceptionalRate ?? standardRate
+        const standardRate = standardRates.get(artwork.id) ?? null
+        const appliedRate = artwork.exceptionalRate ?? artwork.clientRate ?? standardRate
         const isAuction = artwork.auctions === true
         const commissionBase =
           isAuction ? artwork.sold_hammer : artwork.cost_amount
@@ -491,23 +680,148 @@ export default function CommissionsPage() {
             commissionBase === null || commissionConversionRate === null
               ? null
               : commissionBase * commissionConversionRate,
-          commission: commissionBase === null ? null : commissionBase * appliedRate,
+          commission: commissionBase === null || appliedRate === null ? null : commissionBase * appliedRate,
           commissionUsd:
-            commissionBase === null || commissionConversionRate === null
+            commissionBase === null || commissionConversionRate === null || appliedRate === null
               ? null
               : commissionBase * appliedRate * commissionConversionRate,
           invoicedAt: invoices[artwork.id]?.invoiced_at ?? null,
           invoiceUrl: invoices[artwork.id]?.invoice_url ?? null,
         }
       })
-  }, [artworks, exceptionalRates, fxRates, invoices, selectedYear])
+  }, [artworks, clientCommissionRates, exceptionalRates, fxRates, invoices, selectedYear])
+
+  const scheduledRows = useMemo(() => {
+    const ratesByKey = new Map(
+      fxRates.map((rate) => [
+        `${rate.rate_date}:${rate.from_currency}:${rate.to_currency}`,
+        Number(rate.rate),
+      ])
+    )
+    const schedulesByContact = new Map(
+      recipientSchedules
+        .filter((schedule) => schedule.calendar_year === Number(selectedYear))
+        .map((schedule) => [schedule.contact_id, {
+          basis: schedule.basis,
+          currency: schedule.currency,
+          effectiveFrom: schedule.effective_from,
+          tiers: schedule.tiers,
+        } satisfies CommissionSchedule])
+    )
+    const overridesByKey = new Map(
+      recipientOverrides.map((override) => [
+        recipientKey(override.artwork_id, override.contact_id),
+        Number(override.rate),
+      ])
+    )
+    const invoicesByKey = new Map(
+      recipientInvoices.map((invoice) => [
+        recipientKey(invoice.artwork_id, invoice.contact_id),
+        invoice,
+      ])
+    )
+    const resultsByKey = new Map<string, ReturnType<typeof calculateScheduledCommissions> extends Map<string, infer T> ? T : never>()
+
+    for (const [contactId, schedule] of schedulesByContact) {
+      const purchases = annualRows
+        .filter((row) => proposedToContacts(row).some((contact) => contact.id === contactId))
+        .map((row) => ({
+          id: row.id,
+          acquisitionDate: row.date_acquisition,
+          purchaseAmount: Number(row.cost_amount),
+          purchaseCurrency: row.cost_currency,
+          commissionBase: row.commissionBase === null ? null : Number(row.commissionBase),
+          commissionCurrency: row.commissionCurrency,
+          overrideRate: overridesByKey.get(recipientKey(row.id, contactId)) ?? null,
+        }))
+      const results = calculateScheduledCommissions(
+        schedule,
+        purchases,
+        (amount, from, to, date) => convertCommissionCurrency(amount, from, to, date, ratesByKey)
+      )
+      for (const [artworkId, result] of results) {
+        resultsByKey.set(recipientKey(artworkId, contactId), result)
+      }
+    }
+
+    return annualRows.flatMap((row) => {
+      const recipients = proposedToContacts(row)
+      const contacts: (Contact | null)[] = recipients.length > 0 ? recipients : [null]
+      return contacts.map((recipient) => {
+        const contactId = recipient?.id ?? null
+        const key = contactId ? recipientKey(row.id, contactId) : ''
+        const recipientInvoice = contactId ? invoicesByKey.get(key) : undefined
+        const legacyInvoice = !recipientInvoice && row.invoicedAt !== null
+        const overrideRate = contactId ? overridesByKey.get(key) ?? null : null
+        const scheduleResult = contactId ? resultsByKey.get(key) : undefined
+        const commissionBase = row.commissionBase
+        let appliedRate: number | null = null
+        let commission: number | null = null
+        let commissionCurrency = row.commissionCurrency
+        const invoicedAt = recipientInvoice?.invoiced_at ?? row.invoicedAt
+        const invoiceUrl = recipientInvoice?.invoice_url ?? row.invoiceUrl
+
+        if (legacyInvoice) {
+          appliedRate = row.appliedRate
+          commission = row.commission
+        } else if (recipientInvoice) {
+          commissionCurrency = recipientInvoice.commission_currency
+          commission = Number(recipientInvoice.commission_amount)
+          appliedRate = commissionBase === null || commissionBase === 0 || commissionCurrency !== row.commissionCurrency
+            ? null
+            : commission / commissionBase
+        } else if (scheduleResult) {
+          appliedRate = scheduleResult.rate
+          commission = scheduleResult.amount
+        } else if (overrideRate !== null && commissionBase !== null) {
+          appliedRate = overrideRate
+          commission = commissionBase * overrideRate
+        }
+
+        const commissionConversionRate = rateToUsd(
+          commissionCurrency,
+          row.date_acquisition,
+          ratesByKey
+        )
+        return {
+          ...row,
+          recipient,
+          recipientContactId: contactId,
+          invoiceKey: contactId ? key : row.id,
+          legacyInvoice: Boolean(legacyInvoice),
+          exceptionalRate: legacyInvoice ? row.exceptionalRate : overrideRate,
+          clientRate: legacyInvoice ? row.clientRate : null,
+          standardRate: legacyInvoice ? row.standardRate : scheduleResult?.rate ?? null,
+          appliedRate,
+          commissionCurrency,
+          commission,
+          commissionUsd:
+            commission === null || commissionConversionRate === null
+              ? null
+              : commission * commissionConversionRate,
+          invoicedAt,
+          invoiceUrl,
+          missingExchangeRate: scheduleResult?.missingExchangeRate ?? false,
+        }
+      })
+    })
+  }, [
+    annualRows,
+    fxRates,
+    recipientInvoices,
+    recipientOverrides,
+    recipientSchedules,
+    selectedYear,
+  ])
 
   const rows = useMemo(
     () =>
-      annualRows.filter(
-        (row) => (company === 'Toutes' || row.company === company) && matchesClient(row.id)
+      scheduledRows.filter(
+        (row) =>
+          (proposedToId === 'all' || row.recipientContactId === proposedToId) &&
+          matchesClient(row.id)
       ),
-    [annualRows, company, matchesClient]
+    [scheduledRows, proposedToId, matchesClient]
   )
 
   const annualQualifyingUsd = useMemo(() => {
@@ -520,9 +834,10 @@ export default function CommissionsPage() {
 
     return artworks.reduce((sum, artwork) => {
       if (
-        !companyForArtwork(artwork) ||
+        companyForArtwork(artwork) === null ||
         artwork.date_acquisition.slice(0, 4) !== selectedYear ||
-        exceptionalRates[artwork.id] !== undefined
+        exceptionalRates[artwork.id] !== undefined ||
+        clientCommissionRates[artwork.buyer?.id ?? ''] !== undefined
       ) {
         return sum
       }
@@ -534,29 +849,32 @@ export default function CommissionsPage() {
       )
       return sum + (conversionRate === null ? 0 : artwork.cost_amount * conversionRate)
     }, 0)
-  }, [artworks, exceptionalRates, fxRates, selectedYear])
+  }, [artworks, clientCommissionRates, exceptionalRates, fxRates, selectedYear])
 
   const standardRate = annualQualifyingUsd >= THRESHOLD_USD ? REDUCED_RATE : STANDARD_RATE
 
   const invoicedRows = useMemo(
-    () => rows.filter((row) => row.invoicedAt !== null),
+    () => uniqueLegacyInvoiceRows(rows.filter((row) => row.invoicedAt !== null)),
     [rows]
   )
 
-  const invoicedCommissionUsdTotal = useMemo(
-    () => invoicedRows.reduce((sum, row) => sum + (row.commissionUsd ?? 0), 0),
+  const firstThresholdInvoicedRows = useMemo(
+    () => invoicedRows.filter((row) => invoicedRateCategory(row) === 'first'),
     [invoicedRows]
   )
 
-  const invoicedCommissionTotalsByCurrency = useMemo(
-    () =>
-      totalsByCurrencyWithDefaults(
-        invoicedRows.reduce<Record<string, number>>((totals, row) => {
-          totals[row.commissionCurrency] =
-            (totals[row.commissionCurrency] ?? 0) + (row.commission ?? 0)
-          return totals
-        }, {})
-      ),
+  const secondThresholdInvoicedRows = useMemo(
+    () => invoicedRows.filter((row) => invoicedRateCategory(row) === 'second'),
+    [invoicedRows]
+  )
+
+  const specialRateInvoicedRows = useMemo(
+    () => invoicedRows.filter((row) => invoicedRateCategory(row) === 'special'),
+    [invoicedRows]
+  )
+
+  const unknownRateInvoicedRows = useMemo(
+    () => invoicedRows.filter((row) => invoicedRateCategory(row) === 'unknown'),
     [invoicedRows]
   )
 
@@ -566,35 +884,13 @@ export default function CommissionsPage() {
   )
 
   const commissionsToInvoiceUsdTotal = useMemo(
-    () =>
-      commissionsToInvoiceRows.reduce(
-        (sum, row) => sum + (row.commissionUsd ?? 0),
-        0
-      ),
+    () => commissionTotalUsd(commissionsToInvoiceRows),
     [commissionsToInvoiceRows]
   )
 
   const commissionsToInvoiceTotalsByCurrency = useMemo(
-    () =>
-      totalsByCurrencyWithDefaults(
-        commissionsToInvoiceRows.reduce<Record<string, number>>((totals, row) => {
-          totals[row.commissionCurrency] =
-            (totals[row.commissionCurrency] ?? 0) + (row.commission ?? 0)
-          return totals
-        }, {})
-      ),
+    () => commissionTotalsByCurrency(commissionsToInvoiceRows),
     [commissionsToInvoiceRows]
-  )
-
-  const commissionBasesUsdByRate = useMemo(
-    () =>
-      [REDUCED_RATE, STANDARD_RATE].map((rate) => ({
-        rate,
-        amount: rows
-          .filter((row) => row.appliedRate === rate)
-          .reduce((sum, row) => sum + (row.commissionBaseUsd ?? 0), 0),
-      })),
-    [rows]
   )
 
   const correctionSummaries = useMemo(() => {
@@ -604,8 +900,9 @@ export default function CommissionsPage() {
       const amount = annualRows
         .filter(
           (row) =>
-            row.company === correctionCompany &&
+            row.legacyCompany === correctionCompany &&
             row.exceptionalRate === null &&
+            row.clientRate === null &&
             row.appliedRate === STANDARD_RATE &&
             row.invoicedAt !== null
         )
@@ -625,35 +922,129 @@ export default function CommissionsPage() {
     () =>
       correctionSummaries.filter(
         (correction) =>
-          (company === 'Toutes' || correction.company === company) &&
-          (!isClientFilterActive || rows.some((row) => row.company === correction.company))
+          (proposedToId === 'all' ||
+            rows.some((row) => row.legacyCompany === correction.company)) &&
+          (!isClientFilterActive || rows.some((row) => row.legacyCompany === correction.company))
       ),
-    [company, correctionSummaries, isClientFilterActive, rows]
+    [correctionSummaries, isClientFilterActive, proposedToId, rows]
   )
 
-  const invoicedCorrectionUsdTotal = useMemo(
+  const firstThresholdInvoicedTotalsByCurrency = useMemo(
+    () => commissionTotalsByCurrency(firstThresholdInvoicedRows),
+    [firstThresholdInvoicedRows]
+  )
+
+  const firstThresholdInvoicedUsdTotal = useMemo(
+    () => commissionTotalUsd(firstThresholdInvoicedRows),
+    [firstThresholdInvoicedRows]
+  )
+
+  const secondThresholdInvoicedTotalsByCurrency = useMemo(
+    () => commissionTotalsByCurrency(secondThresholdInvoicedRows),
+    [secondThresholdInvoicedRows]
+  )
+
+  const secondThresholdInvoicedUsdTotal = useMemo(
+    () => commissionTotalUsd(secondThresholdInvoicedRows),
+    [secondThresholdInvoicedRows]
+  )
+
+  const thresholdCorrectionRows = useMemo(
+    () => annualQualifyingUsd < THRESHOLD_USD
+      ? []
+      : uniqueLegacyInvoiceRows(rows).filter(
+        (row) =>
+          row.legacyInvoice &&
+          row.legacyCompany !== null &&
+          row.exceptionalRate === null &&
+          row.clientRate === null &&
+          row.appliedRate === STANDARD_RATE &&
+          row.invoicedAt !== null
+      ),
+    [annualQualifyingUsd, rows]
+  )
+
+  const thresholdCorrectionTotalsByCurrency = useMemo(
     () =>
-      displayedCorrections.reduce(
-        (sum, correction) => sum + (correction.invoicedAt ? correction.amount : 0),
-        0
+      commissionTotalsByCurrency(
+        thresholdCorrectionRows,
+        (row) => row.commissionBase === null ? null : row.commissionBase * 0.01
       ),
-    [displayedCorrections]
+    [thresholdCorrectionRows]
   )
 
-  const hasInvoicedCorrections = displayedCorrections.some(
-    (correction) => correction.invoicedAt !== null
+  const thresholdCorrectionUsdTotal = useMemo(
+    () =>
+      commissionTotalUsd(
+        thresholdCorrectionRows,
+        (row) => row.commissionBaseUsd === null ? null : row.commissionBaseUsd * 0.01
+      ),
+    [thresholdCorrectionRows]
   )
 
-  const invoicedTotalAfterCorrectionsUsd =
-    invoicedCommissionUsdTotal + invoicedCorrectionUsdTotal
+  const invoicedFirstThresholdNetTotalsByCurrency = useMemo(
+    () =>
+      combineCurrencyTotals(
+        firstThresholdInvoicedTotalsByCurrency,
+        thresholdCorrectionTotalsByCurrency,
+        -1
+      ),
+    [firstThresholdInvoicedTotalsByCurrency, thresholdCorrectionTotalsByCurrency]
+  )
+
+  const invoicedFirstThresholdNetUsdTotal = addTotals(
+    firstThresholdInvoicedUsdTotal,
+    thresholdCorrectionUsdTotal === null ? null : -thresholdCorrectionUsdTotal
+  )
+
+  const grandInvoicedTotalsByCurrency = useMemo(
+    () =>
+      combineCurrencyTotals(
+        combineCurrencyTotals(
+          invoicedFirstThresholdNetTotalsByCurrency,
+          secondThresholdInvoicedTotalsByCurrency
+        ),
+        commissionTotalsByCurrency([...specialRateInvoicedRows, ...unknownRateInvoicedRows])
+      ),
+    [invoicedFirstThresholdNetTotalsByCurrency, secondThresholdInvoicedTotalsByCurrency, specialRateInvoicedRows, unknownRateInvoicedRows]
+  )
+
+  const grandInvoicedUsdTotal = addTotals(
+    invoicedFirstThresholdNetUsdTotal,
+    secondThresholdInvoicedUsdTotal,
+    commissionTotalUsd(specialRateInvoicedRows),
+    commissionTotalUsd(unknownRateInvoicedRows)
+  )
+
+  function renderCurrencyTotals(
+    totals: readonly (readonly [string, number | null])[],
+    usdTotal: number | null
+  ) {
+    return (
+      <div className="flex flex-nowrap items-baseline justify-end gap-3 tabular-nums">
+        {totals.map(([currency, amount]) => (
+          <span key={currency} className="whitespace-nowrap font-normal">
+            {amount === null ? `${currency} —` : formatMoney(amount, currency)}
+          </span>
+        ))}
+        <span className="whitespace-nowrap border-l pl-3 font-bold">
+          Total USD {usdTotal === null ? '—' : formatNumber(usdTotal)}
+        </span>
+      </div>
+    )
+  }
 
   const tableRows = useMemo<CommissionRow[]>(
     () =>
       rows.map((row) => {
         const isCorrectionShown =
-          (shownCorrectionCompanies.includes(row.company) ||
-            correctionInvoices[`${selectedYear}:${row.company}`]?.invoiced_at !== undefined) &&
+          row.legacyInvoice &&
+          proposedToContacts(row).length === 1 &&
+          row.legacyCompany !== null &&
+          (shownCorrectionCompanies.includes(row.legacyCompany) ||
+            correctionInvoices[`${selectedYear}:${row.legacyCompany}`]?.invoiced_at !== undefined) &&
           row.exceptionalRate === null &&
+          row.clientRate === null &&
           row.appliedRate === STANDARD_RATE &&
           row.invoicedAt !== null &&
           row.commissionBase !== null
@@ -676,73 +1067,54 @@ export default function CommissionsPage() {
     [correctionInvoices, rows, selectedYear, shownCorrectionCompanies]
   )
 
-  const invoicedTotalsAfterCorrectionsByCurrency = useMemo(
-    () =>
-      totalsByCurrencyWithDefaults(
-        tableRows
-          .filter((row) => row.invoicedAt !== null)
-          .reduce<Record<string, number>>((totals, row) => {
-            totals[row.commissionCurrency] =
-              (totals[row.commissionCurrency] ?? 0) + (row.commission ?? 0)
-            return totals
-          }, {})
-      ),
-    [tableRows]
-  )
+  const groupedRows = useMemo(() => {
+    const groups = new Map<string, {
+      id: string
+      label: string
+      buyers: Map<string, { id: string; label: string; rows: CommissionRow[] }>
+    }>()
 
-  function correctionRowsForCompany(correctionCompany: Company) {
+    for (const row of tableRows) {
+      const recipientId = row.recipientContactId ?? 'unknown'
+      let group = groups.get(recipientId)
+      if (!group) {
+        group = {
+          id: recipientId,
+          label: row.recipient ? contactLabel(row.recipient) : 'No proposed-to contact',
+          buyers: new Map(),
+        }
+        groups.set(recipientId, group)
+      }
+
+      let buyer = group.buyers.get(row.buyerContactId)
+      if (!buyer) {
+        buyer = {
+          id: row.buyerContactId,
+          label: row.company,
+          rows: [],
+        }
+        group.buyers.set(row.buyerContactId, buyer)
+      }
+      buyer.rows.push(row)
+    }
+
+    return [...groups.values()].map((group) => ({
+      ...group,
+      buyers: [...group.buyers.values()],
+    }))
+  }, [tableRows])
+
+  function correctionRowsForCompany(correctionCompany: LegacyCompany) {
     return annualRows.filter(
       (row) =>
-        row.company === correctionCompany &&
+        row.legacyCompany === correctionCompany &&
         row.exceptionalRate === null &&
+        row.clientRate === null &&
         row.appliedRate === STANDARD_RATE &&
         row.invoicedAt !== null &&
         row.commissionBase !== null &&
         row.commissionBaseUsd !== null
     )
-  }
-
-  async function saveExceptionalRate(artworkId: string) {
-    const value = draftRates[artworkId] ?? ''
-    const enteredRate = value.trim() === '' ? null : Number(value) / 100
-    if (
-      enteredRate !== null &&
-      (!Number.isFinite(enteredRate) || enteredRate < 0 || enteredRate > 1)
-    ) {
-      setError('The exceptional rate must be between 0% and 100%.')
-      return
-    }
-
-    const row = annualRows.find((annualRow) => annualRow.id === artworkId)
-    const rate = enteredRate === row?.standardRate ? null : enteredRate
-
-    setError('')
-    setSavingId(artworkId)
-    try {
-      const response = await fetchWithAuth('/api/commissions', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ artworkId, rate }),
-      })
-      const payload = (await response.json()) as { error?: string }
-      if (!response.ok) throw new Error(payload.error ?? 'Unable to save.')
-
-      setExceptionalRates((previous) => {
-        const next = { ...previous }
-        if (rate === null) delete next[artworkId]
-        else next[artworkId] = rate
-        return next
-      })
-      setDraftRates((previous) => {
-        const next = { ...previous }
-        delete next[artworkId]
-        return next
-      })
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Unable to save.')
-    } finally {
-      setSavingId(null)
-    }
   }
 
   function fxKey(rateDate: string, fromCurrency: string) {
@@ -801,43 +1173,48 @@ export default function CommissionsPage() {
     }
   }
 
-  async function saveArtworkInvoice(artworkId: string, commissionAmount: number | null) {
+  async function saveRecipientInvoice(row: CommissionRow) {
     if (savingInvoiceId) return
-    const hasDraftDate = Object.hasOwn(draftInvoiceDates, artworkId)
+    if (!row.recipientContactId || row.legacyInvoice) {
+      setError('Existing artwork invoices cannot be changed here.')
+      return
+    }
+    const artworkId = row.id
+    const contactId = row.recipientContactId
+    const key = row.invoiceKey
+    const hasDraftDate = Object.hasOwn(draftInvoiceDates, key)
     const invoicedAt = hasDraftDate
-      ? draftInvoiceDates[artworkId]
-      : invoices[artworkId]?.invoiced_at
+      ? draftInvoiceDates[key]
+      : row.invoicedAt ?? ''
     if (!invoicedAt) {
-      if (draftInvoiceFiles[artworkId] || !invoices[artworkId]) {
+      if (draftInvoiceFiles[key] || !row.invoicedAt) {
         setError('Choose an invoice date before saving an invoice file.')
         return
       }
 
       setError('')
-      setSavingInvoiceId(artworkId)
+      setSavingInvoiceId(key)
       try {
         const response = await fetchWithAuth('/api/commissions', {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ kind: 'artwork', artworkId }),
+          body: JSON.stringify({ kind: 'recipient', artworkId, contactId }),
         })
         const payload = (await response.json()) as { error?: string }
         if (!response.ok) {
           throw new Error(payload.error ?? 'Unable to delete the invoice.')
         }
-        setInvoices((previous) => {
-          const next = { ...previous }
-          delete next[artworkId]
-          return next
-        })
+        setRecipientInvoices((previous) =>
+          previous.filter((invoice) => !(invoice.artwork_id === artworkId && invoice.contact_id === contactId))
+        )
         setDraftInvoiceDates((previous) => {
           const next = { ...previous }
-          delete next[artworkId]
+          delete next[key]
           return next
         })
         setDraftInvoiceFiles((previous) => {
           const next = { ...previous }
-          delete next[artworkId]
+          delete next[key]
           return next
         })
       } catch (saveError) {
@@ -847,13 +1224,21 @@ export default function CommissionsPage() {
       }
       return
     }
-    if (commissionAmount === null) {
+    if (row.commission === null) {
       setError('The commission cannot be calculated without a commission base and exchange rate.')
       return
     }
-    const invoiceUrl = invoices[artworkId]?.invoice_url ?? ''
-    const file = draftInvoiceFiles[artworkId]
-    const invoice = { kind: 'artwork', artworkId, invoicedAt, invoiceUrl, commissionAmount }
+    const invoiceUrl = row.invoiceUrl ?? ''
+    const file = draftInvoiceFiles[key]
+    const invoice = {
+      kind: 'recipient',
+      artworkId,
+      contactId,
+      invoicedAt,
+      invoiceUrl,
+      commissionAmount: row.commission,
+      commissionCurrency: row.commissionCurrency,
+    }
     const form = new FormData()
     if (file) {
       form.append('file', file)
@@ -861,29 +1246,31 @@ export default function CommissionsPage() {
     }
 
     setError('')
-    setSavingInvoiceId(artworkId)
+    setSavingInvoiceId(key)
     try {
       const response = await fetchWithAuth('/api/commissions', {
         method: 'POST',
         headers: file ? undefined : { 'Content-Type': 'application/json' },
         body: file ? form : JSON.stringify(invoice),
       })
-      const payload = (await response.json()) as { error?: string; invoice?: Invoice }
-      if (!response.ok || !payload.invoice) {
+      const payload = (await response.json()) as { error?: string; recipientInvoice?: RecipientInvoice }
+      if (!response.ok || !payload.recipientInvoice) {
         throw new Error(payload.error ?? 'Unable to save the invoice.')
       }
-      setInvoices((previous) => ({
-        ...previous,
-        [payload.invoice!.artwork_id]: payload.invoice!,
-      }))
+      setRecipientInvoices((previous) => [
+        ...previous.filter((invoiceItem) =>
+          !(invoiceItem.artwork_id === artworkId && invoiceItem.contact_id === contactId)
+        ),
+        payload.recipientInvoice!,
+      ])
       setDraftInvoiceDates((previous) => {
         const next = { ...previous }
-        delete next[artworkId]
+        delete next[key]
         return next
       })
       setDraftInvoiceFiles((previous) => {
         const next = { ...previous }
-        delete next[artworkId]
+        delete next[key]
         return next
       })
     } catch (saveError) {
@@ -894,9 +1281,9 @@ export default function CommissionsPage() {
   }
 
   async function saveCorrectionInvoice(
-    correctionCompany: Company,
+    correctionCompany: LegacyCompany,
     key: string,
-    correctionRows: CommissionRow[]
+    correctionRows: { id: string; commissionBase: number | null }[]
   ) {
     if (savingInvoiceId) return
     const invoicedAt =
@@ -962,14 +1349,22 @@ export default function CommissionsPage() {
     <div className="p-6 pt-20 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Invoiced commissions</h1>
+          <h1 className="text-2xl font-semibold">Commissions</h1>
           <p className="text-sm text-gray-600">
-            Florac and Léopold Meyer are combined for the annual USD 5&apos;000&apos;000 threshold.
+            Commissions are calculated for each proposed-to contact and grouped by buyer. A saved schedule is required; buyer rates are not used as a fallback.
+          </p>
+          <p className="text-sm text-gray-600">
+            Existing artwork invoices remain unchanged. New invoices are tracked separately for each proposed-to contact.
           </p>
         </div>
-        <Link className="edit-button no-print" href="/inventory">
-          Inventory
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link className="edit-button no-print" href="/commissions/rates">
+            Commission rates
+          </Link>
+          <Link className="edit-button no-print" href="/inventory">
+            Inventory
+          </Link>
+        </div>
       </div>
 
       <div className="no-print grid gap-3 rounded border bg-gray-50 p-4 md:grid-cols-4">
@@ -988,24 +1383,25 @@ export default function CommissionsPage() {
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium">
-          Company
+          Proposed to
           <select
             className="rounded border bg-white px-3 py-2"
-            value={company}
-            onChange={(event) => setCompany(event.target.value as Company | 'Toutes')}
+            value={proposedToId}
+            onChange={(event) => setProposedToId(event.target.value)}
           >
-            <option value="Toutes">All companies</option>
-            <option>Florac</option>
-            <option>Léopold Meyer</option>
+            <option value="all">All recipients</option>
+            {recipientOptions.map((option) => (
+              <option key={option.id} value={option.id}>{option.label}</option>
+            ))}
           </select>
         </label>
         <div className="text-sm">
-          <p className="font-medium">Annual qualifying total</p>
+          <p className="font-medium">Legacy annual total (Florac and Léopold Meyer)</p>
           <p className="text-lg font-semibold">{formatMoney(annualQualifyingUsd, 'USD')}</p>
           <p className="text-gray-600">Standard rate: {(standardRate * 100).toFixed(0)} %</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <button className="edit-button" type="button" onClick={() => exportWorkbook(rows, selectedYear, company)}>
+          <button className="edit-button" type="button" onClick={() => exportWorkbook(rows, selectedYear, selectedRecipientLabel)}>
             Export to Excel
           </button>
           <button className="edit-button" type="button" disabled={loading || printingCommissions} onClick={() => void printCommissions(selectedYear)}>
@@ -1024,7 +1420,7 @@ export default function CommissionsPage() {
         <section className="rounded border border-amber-300 bg-amber-50 p-4">
           <h2 className="font-semibold">Commission corrections to invoice</h2>
           <p className="mb-3 text-sm text-gray-700">
-            The annual USD 5&apos;000&apos;000 threshold has been reached. The correction reduces already invoiced 8% commissions by one percentage point.
+            The annual USD 5&apos;000&apos;000 threshold has been reached. Corrections cover all qualifying artworks for the buyer for the year, regardless of the proposed-to filter.
           </p>
           <div className="grid gap-3 md:grid-cols-2">
             {displayedCorrections.map((correction) => {
@@ -1066,6 +1462,7 @@ export default function CommissionsPage() {
                       <label className="flex items-center gap-2 text-sm">
                         Invoiced on
                         <input
+                          aria-label={`Correction invoice date for ${correction.company}`}
                           className="rounded border px-2 py-1"
                           type="date"
                           disabled={savingInvoiceId !== null}
@@ -1100,7 +1497,7 @@ export default function CommissionsPage() {
                             }))}
                           />
                           <button
-                            className="edit-button whitespace-nowrap"
+                            className="edit-button whitespace-nowrap action-save"
                             type="button"
                             disabled={!dateValue || savingInvoiceId !== null}
                             onClick={() =>
@@ -1243,18 +1640,22 @@ export default function CommissionsPage() {
                 <th className="p-3 text-right">Rate</th>
                 <th className="p-3 text-right">Commission</th>
                 <th className="p-3 no-print">Invoiced on</th>
-                <th className="p-3 no-print">Exceptional rate</th>
+                <th className="p-3 no-print">Invoice file</th>
               </tr>
             </thead>
             <tbody>
-              {tableRows.map((row) => {
-                const draftRate =
-                  draftRates[row.id] ??
-                  (row.exceptionalRate === null ? '' : String(row.exceptionalRate * 100))
-                const invoicedCommissionAmount =
-                  annualRows.find((annualRow) => annualRow.id === row.id)?.commission ?? row.commission
-                return (
-                  <tr key={row.id} className="border-b align-top">
+              {groupedRows.map((recipientGroup) => (
+                <Fragment key={recipientGroup.id}>
+                  <tr className="border-b bg-gray-100 font-semibold">
+                    <td className="p-3" colSpan={12}>Proposed to: {recipientGroup.label}</td>
+                  </tr>
+                  {recipientGroup.buyers.map((buyerGroup) => (
+                    <Fragment key={`${recipientGroup.id}:${buyerGroup.id}`}>
+                      <tr className="border-b bg-gray-50 font-medium">
+                        <td className="p-3 pl-6" colSpan={12}>Buyer: {buyerGroup.label}</td>
+                      </tr>
+                      {buyerGroup.rows.map((row) => (
+                  <tr key={row.invoiceKey} className="border-b align-top">
                     <td className="p-3 whitespace-nowrap">{formatDate(row.date_acquisition)}</td>
                     <td className="p-3">
                       <p>{contactLabel(row.proposedBy)}</p>
@@ -1322,7 +1723,7 @@ export default function CommissionsPage() {
                           <p className="font-bold text-green-700">7 %</p>
                         </>
                       ) : (
-                        <>{(row.appliedRate * 100).toFixed(2)} %</>
+                        <>{row.appliedRate === null ? 'Rate required' : `${(row.appliedRate * 100).toFixed(2)} %`}</>
                       )}
                       {row.exceptionalRate !== null && (
                         <p className="text-xs text-amber-700">exceptional</p>
@@ -1362,12 +1763,12 @@ export default function CommissionsPage() {
                         aria-label={`Invoice date for ${titleLabel(row)}`}
                         className="rounded border px-2 py-1"
                         type="date"
-                        disabled={savingInvoiceId !== null}
-                        value={draftInvoiceDates[row.id] ?? row.invoicedAt ?? ''}
+                        disabled={savingInvoiceId !== null || row.legacyInvoice || !row.recipientContactId}
+                        value={draftInvoiceDates[row.invoiceKey] ?? row.invoicedAt ?? ''}
                         onChange={(event) =>
                           setDraftInvoiceDates((previous) => ({
                             ...previous,
-                            [row.id]: event.target.value,
+                            [row.invoiceKey]: event.target.value,
                           }))
                         }
                       />
@@ -1386,120 +1787,116 @@ export default function CommissionsPage() {
                       </div>
                     </td>
                     <td className="p-3 no-print">
-                      <div className="flex min-w-44 items-center gap-2">
-                        <input
-                          aria-label={`Exceptional rate for ${titleLabel(row)}`}
-                          className="w-20 rounded border px-2 py-1 text-right"
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.01"
-                          placeholder={`${(row.standardRate * 100).toFixed(0)} %`}
-                          value={draftRate}
-                          onChange={(event) =>
-                            setDraftRates((previous) => ({
-                              ...previous,
-                              [row.id]: event.target.value,
-                            }))
-                          }
-                        />
-                        <span>%</span>
-                        <button
-                          className="edit-button"
-                          type="button"
-                          disabled={savingId === row.id}
-                          onClick={() => void saveExceptionalRate(row.id)}
-                        >
-                          {savingId === row.id ? '…' : 'OK %'}
-                        </button>
-                      </div>
-                      {row.exceptionalRate !== 0 && (
+                      {row.recipientContactId && !row.legacyInvoice && (
                         <div className="mt-2 flex min-w-max items-center gap-2">
                           <CommissionInvoiceFileInput
                             label={`Invoice file for ${titleLabel(row)}`}
-                            file={draftInvoiceFiles[row.id]}
+                            file={draftInvoiceFiles[row.invoiceKey]}
                             disabled={savingInvoiceId !== null}
                             onChange={file => setDraftInvoiceFiles(previous => ({
-                              ...previous, [row.id]: file,
+                              ...previous, [row.invoiceKey]: file,
                             }))}
                           />
                           <button
-                            className="edit-button whitespace-nowrap"
+                            className="edit-button whitespace-nowrap action-save"
                             type="button"
                             disabled={savingInvoiceId !== null}
-                            onClick={() => void saveArtworkInvoice(row.id, invoicedCommissionAmount)}
+                            onClick={() => void saveRecipientInvoice(row)}
                           >
-                            {savingInvoiceId === row.id ? 'Saving...' : 'Save'}
+                            {savingInvoiceId === row.invoiceKey ? 'Saving...' : 'Save'}
                           </button>
                         </div>
                       )}
                     </td>
                   </tr>
-                )
-              })}
+                      ))}
+                    </Fragment>
+                  ))}
+                </Fragment>
+              ))}
             </tbody>
             <tfoot className="border-t bg-gray-50 font-semibold">
               <tr>
-                <td className="p-3" colSpan={5}>Total invoiced</td>
-                <td />
-                <td className="no-print" />
-                <td />
-                <td />
-                <td className="p-3 text-right tabular-nums whitespace-nowrap">
-                  {invoicedCommissionTotalsByCurrency.map(([currency, amount]) => (
-                    <p key={currency} className="whitespace-nowrap">{formatMoney(amount, currency)}</p>
-                  ))}
-                  <p className="border-t pt-1 whitespace-nowrap">
-                    {formatMoney(invoicedCommissionUsdTotal, 'USD')}
-                  </p>
-                </td>
+                <td className="p-3 whitespace-nowrap" colSpan={9}>Total invoiced up to 1st threshold</td>
+                <td className="p-3 text-right">{renderCurrencyTotals(
+                  firstThresholdInvoicedTotalsByCurrency,
+                  firstThresholdInvoicedUsdTotal
+                )}</td>
                 <td className="no-print" />
                 <td className="no-print" />
               </tr>
-              {hasInvoicedCorrections && (
+              <tr>
+                <td className="p-3 whitespace-nowrap" colSpan={9}>Threshold correction</td>
+                <td className="p-3 text-right">{renderCurrencyTotals(
+                  thresholdCorrectionTotalsByCurrency,
+                  thresholdCorrectionUsdTotal
+                )}</td>
+                <td className="no-print" />
+                <td className="no-print" />
+              </tr>
+              <tr>
+                <td className="p-3 whitespace-nowrap" colSpan={9}>Total after 1st-threshold correction</td>
+                <td className="p-3 text-right">{renderCurrencyTotals(
+                  invoicedFirstThresholdNetTotalsByCurrency,
+                  invoicedFirstThresholdNetUsdTotal
+                )}</td>
+                <td className="no-print" />
+                <td className="no-print" />
+              </tr>
+              <tr>
+                <td className="p-3 whitespace-nowrap" colSpan={9}>Total invoiced at 2nd threshold</td>
+                <td className="p-3 text-right">{renderCurrencyTotals(
+                  secondThresholdInvoicedTotalsByCurrency,
+                  secondThresholdInvoicedUsdTotal
+                )}</td>
+                <td className="no-print" />
+                <td className="no-print" />
+              </tr>
+              <tr>
+                <td className="p-3 whitespace-nowrap" colSpan={9}>Total invoiced at special rates</td>
+                <td className="p-3 text-right">{renderCurrencyTotals(
+                  commissionTotalsByCurrency(specialRateInvoicedRows),
+                  commissionTotalUsd(specialRateInvoicedRows)
+                )}</td>
+                <td className="no-print" />
+                <td className="no-print" />
+              </tr>
+              {unknownRateInvoicedRows.length > 0 && (
                 <tr>
-                  <td className="p-3" colSpan={9}>Total invoiced after corrections</td>
-                  <td className="p-3 text-right tabular-nums whitespace-nowrap">
-                    {invoicedTotalsAfterCorrectionsByCurrency.map(([currency, amount]) => (
-                      <p key={currency} className="whitespace-nowrap">
-                        {formatMoney(amount, currency)}
-                      </p>
-                    ))}
-                    <p className="border-t pt-1 whitespace-nowrap">
-                    {formatMoney(invoicedTotalAfterCorrectionsUsd, 'USD')}
-                    </p>
-                  </td>
+                  <td className="p-3 whitespace-nowrap" colSpan={9}>Invoiced commissions with unavailable rate</td>
+                  <td className="p-3 text-right">{renderCurrencyTotals(
+                    commissionTotalsByCurrency(unknownRateInvoicedRows),
+                    commissionTotalUsd(unknownRateInvoicedRows)
+                  )}</td>
                   <td className="no-print" />
                   <td className="no-print" />
                 </tr>
               )}
-              {commissionBasesUsdByRate.map(({ rate, amount }) => (
-                <tr key={rate}>
-                  <td className="p-3" colSpan={7}>
-                    Commission base at {(rate * 100).toFixed(0)} %
-                  </td>
-                  <td className="p-3 text-right tabular-nums">
-                    {formatMoney(amount, 'USD')}
-                  </td>
-                  <td className="p-3 text-right">{(rate * 100).toFixed(0)} %</td>
-                  <td />
-                  <td className="no-print" />
-                  <td className="no-print" />
-                </tr>
-              ))}
               <tr>
-                <td className="p-3" colSpan={9}>Commissions to invoice</td>
-                <td className="p-3 text-right tabular-nums whitespace-nowrap">
-                  {commissionsToInvoiceTotalsByCurrency.map(([currency, amount]) => (
-                    <p key={currency} className="whitespace-nowrap">{formatMoney(amount, currency)}</p>
-                  ))}
-                  <p className="border-t pt-1 whitespace-nowrap">{formatMoney(commissionsToInvoiceUsdTotal, 'USD')}</p>
-                </td>
+                <td className="p-3 whitespace-nowrap" colSpan={9}>Grand total invoiced</td>
+                <td className="p-3 text-right">{renderCurrencyTotals(
+                  grandInvoicedTotalsByCurrency,
+                  grandInvoicedUsdTotal
+                )}</td>
+                <td className="no-print" />
+                <td className="no-print" />
+              </tr>
+              <tr>
+                <td className="p-3 whitespace-nowrap" colSpan={9}>Commissions to invoice</td>
+                <td className="p-3 text-right">{renderCurrencyTotals(
+                  commissionsToInvoiceTotalsByCurrency,
+                  commissionsToInvoiceUsdTotal
+                )}</td>
                 <td className="no-print" />
                 <td className="no-print" />
               </tr>
             </tfoot>
           </table>
+          {rows.some((row) => row.commission === null || row.commissionUsd === null) && (
+            <p className="p-3 text-sm text-red-700">
+              Some totals are unavailable because a commission rate, commission base, or exchange rate is missing.
+            </p>
+          )}
           {rows.some((row) => row.purchaseUsd === null) && (
             <p className="p-3 text-sm text-red-700">
               Some prices cannot be converted to USD: enter the exchange rate for the purchase date in Inventory.

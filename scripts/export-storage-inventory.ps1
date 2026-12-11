@@ -1,6 +1,7 @@
 param(
     [string]$OutputDirectory = '\\SERVEUR\Company\9010 BASES\artmuse\sauvegarde',
-    [string]$PostgresBin = 'C:\Program Files\PostgreSQL\18\bin'
+    [string]$PostgresBin = 'C:\Program Files\PostgreSQL\18\bin',
+    [switch]$Unattended
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,8 +46,16 @@ SELECT jsonb_build_object(
 COMMIT;
 '@
 
-Write-Host 'This reads Storage metadata only. Enter the PostgreSQL password locally; it is not saved.'
-& $psql "--dbname=$connection" --password --no-psqlrc --no-align --tuples-only --quiet --set=ON_ERROR_STOP=1 --pset=pager=off --variable=VERBOSITY=terse "--output=$partial" "--command=$query"
+if ($Unattended) {
+    if ([string]::IsNullOrEmpty($env:PGPASSWORD)) {
+        throw 'Unattended export requires the PGPASSWORD environment variable.'
+    }
+    $passwordOption = '--no-password'
+} else {
+    Write-Host 'This reads Storage metadata only. Enter the PostgreSQL password locally; it is not saved.'
+    $passwordOption = '--password'
+}
+& $psql "--dbname=$connection" $passwordOption --no-psqlrc --no-align --tuples-only --quiet --set=ON_ERROR_STOP=1 --pset=pager=off --variable=VERBOSITY=terse "--output=$partial" "--command=$query"
 if ($LASTEXITCODE -ne 0) {
     throw "Inventory export failed (exit $LASTEXITCODE). Any .partial file is incomplete."
 }

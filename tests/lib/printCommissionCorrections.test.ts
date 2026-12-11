@@ -28,15 +28,16 @@ describe('commission print orientation', () => {
     vi.restoreAllMocks()
   })
 
-  it.each([false, true])('forces a named A4 landscape page for compact mode %s', async compact => {
+  it.each([false, true])('prints without a locked page size, orientation, or named page for compact mode %s', async compact => {
     const table = document.createElement('table')
     table.innerHTML = '<tbody><tr><td>Commission</td><td><input type="date" value="2026-10-14"></td><td><button>Save</button></td></tr></tbody>'
     await printCommissionCorrections(table, 'Commissions 2026', compact)
     const printDocument = frame.contentDocument!
     const styles = printDocument.querySelector('style')!.textContent!
-    expect(styles).toContain('@page { size: A4 landscape; margin: 8mm; }')
-    expect(styles).toContain('@page artmuse-commissions { size: A4 landscape; margin: 8mm; }')
-    expect(styles).toContain('body { page: artmuse-commissions;')
+    expect(styles).toContain('@page { margin: 8mm; }')
+    expect(styles).not.toContain('artmuse-commissions')
+    expect(styles).not.toMatch(/@page[^{]*\{[^}]*size:/)
+    expect(styles).toContain('body { margin: 16px;')
     expect(printDocument.title).toBe('Commissions 2026')
     expect(print).toHaveBeenCalledOnce()
     if (compact) {

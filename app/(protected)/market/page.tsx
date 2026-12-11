@@ -44,6 +44,7 @@ type MarketSection = {
   category: MarketCategory;
   start_date: string | null;
   end_date: string | null;
+  website_url: string | null;
   notes: string | null;
   position: number;
   created_at: string;
@@ -124,8 +125,13 @@ type SectionEditState = {
   category: MarketCategory;
   startDate: string;
   endDate: string;
+  website: string;
   notes: string;
 };
+
+function websiteHref(url: string) {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
 
 function formatDate(date?: string | null) {
   return formatDisplayDate(date);
@@ -824,15 +830,13 @@ function AuctionSessionsEditor({
             disabled={disabled}
             style={styles.input}
           />
-          <button
+          <button className="action-delete action-icon-only"
             type="button"
             onClick={() => onChange(sessions.filter((_, i) => i !== index))}
             disabled={disabled}
             style={getButtonStyle('secondary', Boolean(disabled))}
             aria-label={`Remove additional sale time ${index + 1}`}
-          >
-            🗑
-          </button>
+          ></button>
         </div>
       ))}
       {sessions.some((session) => session.id && session.date && session.date !== originalSaleDate) ? (
@@ -877,6 +881,7 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
     category: 'Foire' as MarketCategory,
     startDate: '',
     endDate: '',
+    website: '',
     notes: '',
   });
 
@@ -1371,6 +1376,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: sectionForm.category,
       start_date: sectionForm.startDate || null,
       end_date: sectionForm.endDate || null,
+      website_url: sectionForm.website.trim() || null,
       notes: sectionForm.notes.trim() || null,
       position: sections.length,
     });
@@ -1387,6 +1393,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: 'Foire',
       startDate: '',
       endDate: '',
+      website: '',
       notes: '',
     });
 
@@ -1402,6 +1409,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: section.category,
       startDate: section.start_date ?? '',
       endDate: section.end_date ?? '',
+      website: section.website_url ?? '',
       notes: section.notes ?? '',
     });
     setEditingItemId(null);
@@ -1436,6 +1444,7 @@ const fairCalendarSections = useMemo(() => displaySections
         category: sectionEditState.category,
         start_date: sectionEditState.startDate || null,
         end_date: sectionEditState.endDate || null,
+        website_url: sectionEditState.website.trim() || null,
         notes: sectionEditState.notes.trim() || null,
       })
       .eq('id', sectionEditState.id);
@@ -1895,7 +1904,18 @@ const fairCalendarSections = useMemo(() => displaySections
                     {formatFairDateRange(section.start_date, section.end_date)}
                   </td>
                   <td style={{ padding: '12px 10px', minWidth: '220px', verticalAlign: 'top' }}>
-                    <span style={{ fontWeight: 700, color: '#143b2d' }}>{section.title}</span>
+                    {section.website_url ? (
+                      <a
+                        href={websiteHref(section.website_url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ fontWeight: 700, color: '#143b2d', textDecoration: 'underline' }}
+                      >
+                        {section.title}
+                      </a>
+                    ) : (
+                      <span style={{ fontWeight: 700, color: '#143b2d' }}>{section.title}</span>
+                    )}
                     {section.notes ? (
                       <p
                         style={{
@@ -2214,6 +2234,16 @@ const fairCalendarSections = useMemo(() => displaySections
                   </button>
 
                   <h2 style={styles.sectionTitleText}>{section.title}</h2>
+                  {section.website_url ? (
+                    <a
+                      href={websiteHref(section.website_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: '#007a5e', textDecoration: 'underline', whiteSpace: 'nowrap' }}
+                    >
+                      Website
+                    </a>
+                  ) : null}
                 </div>
 
                 <div style={{ ...styles.metaRow, marginTop: '8px', paddingLeft: '28px' }}>
@@ -2304,13 +2334,12 @@ const fairCalendarSections = useMemo(() => displaySections
       >
         Edit
       </button>
-      <button
+      <button className="action-delete" aria-label="Delete section"
         type="button"
         onClick={() => handleDeleteSection(section.id)}
         disabled={saving}
         style={getButtonStyle('danger', saving)}
       >
-        <span>🗑</span>
         <span>Section</span>
       </button>
     </>
@@ -2392,6 +2421,22 @@ const fairCalendarSections = useMemo(() => displaySections
                 </div>
 
                 <div>
+                  <label htmlFor={`section-website-${section.id}`} style={styles.label}>Website</label>
+                  <input
+                    id={`section-website-${section.id}`}
+                    type="url"
+                    value={sectionEditState.website}
+                    onChange={(e) =>
+                      setSectionEditState((prev) =>
+                        prev ? { ...prev, website: e.target.value } : prev
+                      )
+                    }
+                    placeholder="https://www.artbasel.com"
+                    style={styles.input}
+                  />
+                </div>
+
+                <div>
                   <label htmlFor={`section-notes-${section.id}`} style={styles.label}>Notes</label>
                   <textarea
                     id={`section-notes-${section.id}`}
@@ -2415,7 +2460,7 @@ const fairCalendarSections = useMemo(() => displaySections
                   >
                     Cancel
                   </button>
-                  <button
+                  <button className="action-save"
                     type="submit"
                     disabled={saving}
                     style={getButtonStyle('primary', saving)}
@@ -2558,14 +2603,12 @@ const fairCalendarSections = useMemo(() => displaySections
                                     ✏️
                                   </button>
 
-                                  <button
+                                  <button className="action-delete action-icon-only" aria-label="Delete item"
                                     type="button"
                                     onClick={() => handleDeleteItem(item.id)}
                                     disabled={saving}
                                     style={getButtonStyle('danger', saving)}
-                                  >
-                                    🗑
-                                  </button>
+                                  ></button>
                                 </>
                               ) : null}
                             </div>
@@ -2588,16 +2631,14 @@ const fairCalendarSections = useMemo(() => displaySections
                                             {label}
                                           </a>
                                           {canEdit ? (
-                                            <button
+                                            <button className="action-delete action-icon-only"
                                               type="button"
                                               disabled={saving}
                                               onClick={() => void deleteAuctionFile(file)}
                                               style={getButtonStyle('danger', saving)}
                                               title={`Delete ${label}`}
                                               aria-label={`Delete ${label} for ${item.label}`}
-                                            >
-                                              🗑
-                                            </button>
+                                            ></button>
                                           ) : null}
                                         </>
                                       ) : (
@@ -2943,13 +2984,13 @@ const fairCalendarSections = useMemo(() => displaySections
                                 >
                                   Annuler
                                 </button>
-                                <button
+                                <button className="action-save"
                                   type="button"
                                   onClick={() => handleSaveInlineEdit(item)}
                                   disabled={saving}
                                   style={getButtonStyle('primary', saving)}
                                 >
-                                  Enregistrer
+                                  Save
                                 </button>
                               </div>
                             </div>
@@ -3062,6 +3103,20 @@ const fairCalendarSections = useMemo(() => displaySections
                         style={styles.input}
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="section-website" style={styles.label}>Website</label>
+                    <input
+                      id="section-website"
+                      type="url"
+                      value={sectionForm.website}
+                      onChange={(e) =>
+                        setSectionForm((prev) => ({ ...prev, website: e.target.value }))
+                      }
+                      placeholder="https://www.artbasel.com"
+                      style={styles.input}
+                    />
                   </div>
 
                   <div>

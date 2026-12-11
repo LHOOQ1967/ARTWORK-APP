@@ -61,7 +61,7 @@ async function pacedFetch(...args) {
   return fetch(...args)
 }
 
-async function fileDigest(path) {
+export async function fileDigest(path) {
   const hash = createHash('sha256')
   let bytes = 0
   for await (const chunk of createReadStream(path)) {
@@ -73,10 +73,11 @@ async function fileDigest(path) {
 
 export async function verifyStorageBackup(directory) {
   const manifest = JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'))
-  if (manifest.version !== 1 || !Array.isArray(manifest.files)) {
+  if (manifest.version !== 1 || !Array.isArray(manifest.files) ||
+    (manifest.history !== undefined && !Array.isArray(manifest.history))) {
     throw new Error('Invalid storage backup manifest')
   }
-  for (const file of manifest.files) {
+  for (const file of [...manifest.files, ...manifest.history ?? []]) {
     if (!/^[a-f0-9]{64}\.bin$/.test(file.localFile)) throw new Error('Invalid backup filename')
     const actual = await fileDigest(join(directory, 'objects', file.localFile))
     if (actual.bytes !== file.bytes || actual.sha256 !== file.sha256) {
@@ -88,7 +89,8 @@ export async function verifyStorageBackup(directory) {
 }
 
 export async function backupStorage({
-  output, resume, inventoryFile, url, key, fetchImpl = pacedFetch, log = console.log, wait = delay,
+  output, resume, inventoryFile, preserveVersions = false,
+  url, key, fetchImpl = pacedFetch, log = console.log, wait = delay,
 }) {
   if (resume) output = resume
   if (!output || !isAbsolute(output)) throw new Error('An absolute output directory is required')
@@ -149,6 +151,31 @@ export async function backupStorage({
   async function saveManifest() {
     manifest.updatedAt = new Date().toISOString()
     await saveJson('manifest.json', manifest)
+  }
+  // Copies a superseded or remotely deleted object to a version-specific
+  // filename and records it in manifest.history before the name-keyed entry
+  // is replaced or dropped. The copy is verified first, so an interruption at
+  // any point leaves either the original manifest entry or a valid archive.
+  async function archiveVersion(saved, reason) {
+    const archivedFile = `${digest(JSON.stringify([saved.bucket, saved.name, saved.id, saved.updatedAt, saved.sha256]))}.bin`
+    const archived = join(directory, 'objects', archivedFile)
+    await rm(`${archived}.partial`, { force: true })
+    await pipeline(
+      createReadStream(join(directory, 'objects', saved.localFile)),
+      createWriteStream(`${archived}.partial`, { flags: 'wx' })
+    )
+    const copy = await fileDigest(`${archived}.partial`)
+    if (copy.bytes !== saved.bytes || copy.sha256 !== saved.sha256) {
+      throw new Error(`Version archiving failed verification for ${saved.localFile}`)
+    }
+    await replaceBackupFile(`${archived}.partial`, archived, { report })
+    manifest.history ??= []
+    if (!manifest.history.some(entry => entry.localFile === archivedFile)) {
+      manifest.history.push({ ...saved, localFile: archivedFile, archivedAt: new Date().toISOString(), archiveReason: reason })
+    }
+    manifest.files = manifest.files.filter(entry => entry.localFile !== saved.localFile)
+    await saveManifest()
+    await report(`Preserved ${reason} version of ${saved.bucket}/${saved.name} as ${archivedFile}`)
   }
   await saveManifest()
   await saveJson('inventory.json', checkpoint)
@@ -286,10 +313,14 @@ export async function backupStorage({
             saved.id === file.id && Date.parse(saved.updatedAt) === Date.parse(file.updatedAt) &&
             isDeepStrictEqual(saved.metadata, file.metadata)) continue
           if (inventoryFile && actual && actual.sha256 === saved.sha256 && actual.bytes === saved.bytes) {
-            throw new Error('An existing object changed; preserve its version before updating this backup')
+            if (!preserveVersions) {
+              throw new Error('An existing object changed; preserve its version before updating this backup')
+            }
+            await archiveVersion(saved, 'modified')
+          } else {
+            await report(`Local object missing or corrupt; downloading again: ${localFile}`)
+            manifest.files = manifest.files.filter(entry => entry.localFile !== localFile)
           }
-          await report(`Local object missing or corrupt; downloading again: ${localFile}`)
-          manifest.files = manifest.files.filter(entry => entry.localFile !== localFile)
         }
         await rm(`${target}.partial`, { force: true })
         const objectPath = file.name.split('/').map(encodeURIComponent).join('/')
@@ -334,8 +365,13 @@ export async function backupStorage({
     }
     if (suppliedInventory) {
       const expectedNames = new Set(suppliedInventory.files.map(file => JSON.stringify([file.bucket, file.name])))
-      if (manifest.files.some(file => !expectedNames.has(JSON.stringify([file.bucket, file.name])))) {
+      const removedEntries = manifest.files.filter(file => !expectedNames.has(JSON.stringify([file.bucket, file.name])))
+      if (removedEntries.length && !preserveVersions) {
         throw new Error('Supplied inventory omits saved objects; preserve deleted versions before reconciliation')
+      }
+      for (const saved of removedEntries) {
+        await archiveVersion(saved, 'deleted')
+        await rm(join(directory, 'objects', saved.localFile), { force: true })
       }
       await saveJson('source-inventory.json', suppliedInventory)
       manifest.inventoryCapturedAt = suppliedInventory.capturedAt
@@ -363,17 +399,19 @@ export async function backupStorage({
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const [option, value, ...extra] = process.argv.slice(2)
-    if (!value || (option === '--finalize-inventory' ? extra.length !== 1 : extra.length !== 0) ||
-      !['--output', '--verify', '--resume', '--finalize-inventory'].includes(option)) {
-      throw new Error('Usage: node --env-file=.env.local scripts/backup-supabase-storage.mjs --output <absolute-directory> OR --resume <backup-directory> OR --verify <backup-directory>')
+    const withInventory = ['--finalize-inventory', '--increment']
+    if (!value || (withInventory.includes(option) ? extra.length !== 1 : extra.length !== 0) ||
+      !['--output', '--verify', '--resume', ...withInventory].includes(option)) {
+      throw new Error('Usage: node --env-file=.env.local scripts/backup-supabase-storage.mjs --output <absolute-directory> OR --resume <backup-directory> OR --verify <backup-directory> OR --finalize-inventory <backup-directory> <inventory.json> OR --increment <backup-directory> <inventory.json>')
     }
     if (option === '--verify') {
       const stats = await verifyStorageBackup(resolve(value))
       console.log(`VERIFIED: ${stats.files} files, ${stats.bytes} bytes`)
     } else {
       await backupStorage({
-        output: value, resume: ['--resume', '--finalize-inventory'].includes(option) ? value : undefined,
-        inventoryFile: option === '--finalize-inventory' ? extra[0] : undefined,
+        output: value, resume: ['--resume', ...withInventory].includes(option) ? value : undefined,
+        inventoryFile: withInventory.includes(option) ? extra[0] : undefined,
+        preserveVersions: option === '--increment',
         url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY,
       })
     }

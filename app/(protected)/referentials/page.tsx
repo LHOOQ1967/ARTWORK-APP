@@ -604,7 +604,7 @@ async function remove() {
     <button
       type="button"
       onClick={remove}
-      disabled={!contact?.id} className="edit-button edit-button-danger"
+      disabled={!contact?.id} className="edit-button edit-button-danger action-delete"
     >
       Delete
     </button>
@@ -615,7 +615,7 @@ async function remove() {
       type="button"
       onClick={save}
       disabled={!contact?.id}
-      className="edit-button"
+      className="edit-button action-save"
     >
       Save
     </button>

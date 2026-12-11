@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { christiesImageUrl, christiesLotUrl, parseChristiesLot } from '@/lib/imports/christies'
 import { isAuctionLot } from '@/lib/imports/auction'
-import { details, imageUrl, lotHtml, parsedLot, sourceUrl } from '../fixtures/christiesLot'
+import { details, imageUrl, lotHtml, onlineOnlyLotHtml, onlineOnlySourceUrl, parsedLot, sourceUrl } from '../fixtures/christiesLot'
 
 describe("Christie's lot extraction", () => {
   it('extracts the exact lot, full sculpture dimensions, approximate year and six gallery images', () => {
@@ -83,6 +83,27 @@ describe("Christie's lot extraction", () => {
     expect(christiesImageUrl(`${imageUrl(0)}?width=99999#image`)).toBe(parsedLot.images[0].url)
   })
 
+  it('imports an online-only lot with its closing date, sale title and textual estimates', () => {
+    expect(christiesLotUrl(`${onlineOnlySourceUrl}/?ldp_breadcrumb=back`)).toBe(onlineOnlySourceUrl)
+    const lot = parseChristiesLot(onlineOnlyLotHtml(), onlineOnlySourceUrl)
+    expect(isAuctionLot(lot)).toBe(true)
+    expect(lot).toMatchObject({
+      source_url: onlineOnlySourceUrl,
+      artist_name: 'PETER FISCHLI (B. 1952) AND DAVID WEISS',
+      title: 'Krähe (Crow)', medium: 'cast rubber',
+      height_cm: 22.9, width_cm: 40, depth_cm: 17.8, year: 1986,
+      lot: '116', estimate_low: 25000, estimate_high: 35000, auction_currency: 'USD',
+      sale_date: '2026-12-15', sale_time: '16:55',
+      auction_title: 'First Open | Post-War & Contemporary Art', location: 'Online',
+    })
+    expect(lot.images).toEqual([{ url: `${imageUrl(7)}?mode=max&width=2048&height=2048`, label: "Christie's image 1" }])
+  })
+
+  it('keeps unpublished online-only estimates and missing closing dates empty', () => {
+    const lot = parseChristiesLot(onlineOnlyLotHtml({ estimate_visible: false, end_date: null }), onlineOnlySourceUrl)
+    expect([lot.estimate_low, lot.estimate_high, lot.sale_date, lot.sale_time]).toEqual([null, null, null, null])
+  })
+
   it.each([
     'https://localhost/en/lot/lot-6614727',
     'http://www.christies.com/en/lot/lot-6614727',
@@ -91,6 +112,11 @@ describe("Christie's lot extraction", () => {
     'https://www.christies.com:444/en/lot/lot-6614727',
     'https://www.christies.com/en/auction/sale-123',
     'https://www.christies.com/fr/lot/lot-6614727',
+    'http://onlineonly.christies.com/s/sale-slug/lot-slug-1/333264',
+    'https://onlineonly.christies.com.evil.test/s/sale-slug/lot-slug-1/333264',
+    'https://onlineonly.christies.com/s/sale-slug/333264',
+    'https://onlineonly.christies.com/s/sale-slug/lot-slug-1/333264/extra',
+    'https://onlineonly.christies.com/s/sale-slug/lot-slug-1/not-a-lot',
   ])('rejects invalid source URLs: %s', url => {
     expect(() => christiesLotUrl(url)).toThrow()
   })
