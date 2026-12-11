@@ -1503,25 +1503,22 @@ under Node 24 before planning the production runtime upgrade.
 
 Production `main` keeps advancing while the Node 24 test is prepared, so
 the test project's migration history can fall behind the repository.
-`scripts\test-push-migrations.ps1` applies pending repository migrations
-to the isolated test project only: the Session pooler is hard-coded to
-`sontvcvvtftvivysiccg`, the database password is prompted locally and a
-private `migration-push-test-<run>` report directory is written to the
-company share with a redacted log. It needs neither Docker nor a local
-PostgreSQL installation.
+`scripts\test-push-migrations.ps1` is disabled and does not connect or
+apply migrations. Its previous version passed the database password in a
+process argument and could apply migrations without the isolated rehearsal
+and effective-privilege checks required by this test plan. The dry run
+attempted on 11 December 2026 failed during authentication; it did not list
+pending migrations or apply them. The failure does not establish whether the
+password, endpoint, or another authentication setting was incorrect.
 
-```powershell
-& .\scripts\test-push-migrations.ps1             # dry run only, lists pending migrations
-& .\scripts\test-push-migrations.ps1 -Execute    # dry run, then asks to retype the project ref and applies
-```
-
-The apply stage uses plain `supabase db push`, so any divergence between
-the recorded migration history and the repository surfaces as an error
-instead of being silently reconciled. Migrations are applied verbatim for
-parity with production; note that production migrations may include broad
-`GRANT ALL ... TO authenticated` statements on new tables, which should be
-reviewed as a production-wide concern rather than narrowed only on the
-test project.
+Do not use the former `-Execute` procedure or push migrations directly.
+The seven migrations added to the branch since the 29 November baseline
+include `GRANT ALL` on new tables, including `TRUNCATE`, which RLS does not
+restrict. The remote migration history and current test-project identity and
+state remain to be verified. Prepare and rehearse a restricted procedure
+locally, including effective table, sequence and function privileges, RLS,
+service role access, migration history and the absence of email dispatchers,
+before any remote application. Keep the Data API disabled.
 
 The partial table restore had omitted the sequence defaults for
 `artworks_change_log.id` and `library_books.legacy_no`. On 29 November 2026,
