@@ -80,6 +80,10 @@ function valuationOnDate(values: Valuation[] | undefined, date: string, asOf: bo
   return values?.find(value => asOf ? value.valuation_date <= date : value.valuation_date === date) ?? null
 }
 
+function acquiredOnDate(artwork: Artwork, date: string) {
+  return !date || !artwork.date_acquisition || artwork.date_acquisition <= date
+}
+
 type Sort =
   | { key: 'artist' | 'title' | 'acquisitionDate' | 'acquisitionCost'; direction: 'asc' | 'desc' }
   | { key: 'valuation'; date: string; expertId: string; direction: 'asc' | 'desc' }
@@ -283,22 +287,6 @@ export default function ValuationsHistoryPage() {
   )
   const selectedExpertIds = [displayedFirstExpertId, displayedSecondExpertId].filter(Boolean)
 
-  const filteredRows = useMemo(() => {
-    const normalizedQuery = query.trim().toLocaleLowerCase('fr')
-    return artworks
-      .filter((artwork) => {
-        if (!normalizedQuery) return true
-        return artworkLabel(artwork)
-          .toLocaleLowerCase('fr')
-          .includes(normalizedQuery)
-      })
-  }, [artworks, query])
-
-  const displayedArtworkIds = useMemo(
-    () => new Set(filteredRows.map((artwork) => artwork.id)),
-    [filteredRows]
-  )
-
   const recordedFairMarketDates = useMemo(() => {
     const clientArtworkIds = new Set(clientArtworks.map(artwork => artwork.id))
     return [...new Set(valuations
@@ -326,11 +314,23 @@ export default function ValuationsHistoryPage() {
   const comparisonDates = useMemo(() => selectedDates === null ? null
     : selectedDates.filter(Boolean).sort((first, second) => second.localeCompare(first)), [selectedDates])
 
+  const filteredRows = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase('fr')
+    return artworks.filter(artwork =>
+      (!comparisonDates?.length || comparisonDates.some(date => acquiredOnDate(artwork, date))) &&
+      (!normalizedQuery || artworkLabel(artwork).toLocaleLowerCase('fr').includes(normalizedQuery)))
+  }, [artworks, comparisonDates, query])
+
+  const displayedArtworks = useMemo(
+    () => new Map(filteredRows.map(artwork => [artwork.id, artwork])),
+    [filteredRows]
+  )
+
   const displayedValuations = useMemo(() => {
     const selectedExperts = new Set([displayedFirstExpertId, displayedSecondExpertId])
     const grouped = new Map<string, Map<string, Valuation[]>>()
     for (const valuation of valuations) {
-      if (!displayedArtworkIds.has(valuation.artwork_id) ||
+      if (!displayedArtworks.has(valuation.artwork_id) ||
         !selectedExperts.has(valuation.expert_contact_id)) continue
       const byExpert = grouped.get(valuation.artwork_id) ?? new Map<string, Valuation[]>()
       const values = byExpert.get(valuation.expert_contact_id) ?? []
@@ -345,15 +345,16 @@ export default function ValuationsHistoryPage() {
       }
     }
     return grouped
-  }, [displayedArtworkIds, displayedFirstExpertId, displayedSecondExpertId, historyMode, valuations, comparisonDates])
+  }, [displayedArtworks, displayedFirstExpertId, displayedSecondExpertId, historyMode, valuations, comparisonDates])
 
   const displayedInsurance = useMemo(() => {
     const byArtwork = new Map<string, Map<string, InsuranceValue>>()
     const sorted = [...historicalInsuranceValues].sort((first, second) => second.insurance_date.localeCompare(first.insurance_date))
     for (const value of sorted) {
-      if (!displayedArtworkIds.has(value.artwork_id)) continue
+      const artwork = displayedArtworks.get(value.artwork_id)
+      if (!artwork) continue
       const dates = comparisonDates === null ? [value.insurance_date]
-        : value.insurance_date ? comparisonDates.filter(date => value.insurance_date <= date)
+        : value.insurance_date ? comparisonDates.filter(date => value.insurance_date <= date && acquiredOnDate(artwork, date))
           : comparisonDates.length ? [''] : []
       const values = byArtwork.get(value.artwork_id) ?? new Map<string, InsuranceValue>()
       for (const date of dates) {
@@ -363,15 +364,17 @@ export default function ValuationsHistoryPage() {
       if (values.size) byArtwork.set(value.artwork_id, values)
     }
     return byArtwork
-  }, [historicalInsuranceValues, displayedArtworkIds, comparisonDates, historyMode])
+  }, [historicalInsuranceValues, displayedArtworks, comparisonDates, historyMode])
 
   const dateTotals = useMemo(() => {
     const totals = new Map<string, Map<string, Map<string, number>>>()
-    for (const byExpert of displayedValuations.values()) {
+    for (const [artworkId, byExpert] of displayedValuations) {
+      const artwork = displayedArtworks.get(artworkId)!
       for (const values of byExpert.values()) {
         const datedValues = comparisonDates === null
           ? values.map(value => [value.valuation_date, value] as const)
-          : comparisonDates.map(date => [date, valuationOnDate(values, date, true)] as const)
+          : comparisonDates.filter(date => acquiredOnDate(artwork, date))
+            .map(date => [date, valuationOnDate(values, date, true)] as const)
         for (const [date, valuation] of datedValues) {
           if (!valuation) continue
           const experts = totals.get(date) ?? new Map<string, Map<string, number>>()
@@ -383,7 +386,7 @@ export default function ValuationsHistoryPage() {
       }
     }
     return [...totals.entries()].sort(([first], [second]) => second.localeCompare(first))
-  }, [displayedValuations, comparisonDates])
+  }, [displayedValuations, displayedArtworks, comparisonDates])
 
   const activeSort = useMemo<Sort>(() => {
     if ((sort.key === 'acquisitionCost' && !showAcquisitionCost) ||
@@ -409,6 +412,7 @@ export default function ValuationsHistoryPage() {
         case 'acquisitionCost':
           return getTotalAcquisitionCost(artwork)
         case 'valuation':
+          if (comparisonDates !== null && !acquiredOnDate(artwork, activeSort.date)) return null
           return valuationOnDate(displayedValuations.get(artwork.id)?.get(activeSort.expertId),
             activeSort.date, comparisonDates !== null)
       }
@@ -437,16 +441,17 @@ export default function ValuationsHistoryPage() {
     })
   }, [filteredRows, displayedValuations, activeSort, comparisonDates])
 
-  const acquisitionTotal = useMemo(() => {
-    if (!rows.length) return null
+  function acquisitionTotalFor(artworks: Artwork[]) {
+    if (!artworks.length) return null
     let total = 0
-    for (const artwork of rows) {
+    for (const artwork of artworks) {
       const cost = getTotalAcquisitionCost(artwork)
       if (cost === null) return null
       total += cost
     }
     return total
-  }, [rows])
+  }
+  const acquisitionTotal = acquisitionTotalFor(rows)
 
   const insuranceDateTotals = useMemo(() => {
     const totals = new Map<string, Map<string, number>>()
@@ -470,6 +475,8 @@ export default function ValuationsHistoryPage() {
   }
 
   function valuationFor(artworkId: string, expertId: string, date: string) {
+    const artwork = displayedArtworks.get(artworkId)
+    if (!artwork || (comparisonDates !== null && !acquiredOnDate(artwork, date))) return null
     return valuationOnDate(displayedValuations.get(artworkId)?.get(expertId), date, comparisonDates !== null)
   }
 
@@ -481,7 +488,7 @@ export default function ValuationsHistoryPage() {
     : [...new Set([
     ...(showFairMarketValue ? dateTotals.map(([date]) => date) : []),
     ...(showInsurance ? insuranceDateTotals.keys() : []),
-    ...(showInsurance && !historicalInsuranceValues.some(value => displayedArtworkIds.has(value.artwork_id)) ? [''] : []),
+    ...(showInsurance && !historicalInsuranceValues.some(value => displayedArtworks.has(value.artwork_id)) ? [''] : []),
   ])].sort((first, second) => second.localeCompare(first))
   const columns: HistoryColumn[] = visibleDates.flatMap(date => [
     ...(showFairMarketValue && ((comparisonDates !== null && Boolean(date)) || dateTotals.some(([key]) => key === date))
@@ -515,7 +522,8 @@ export default function ValuationsHistoryPage() {
   const mixedReport = showFairMarketValue && showInsurance
   const reportSummaries = populatedColumns.map(column => {
     let total: { amount: number; currency: string } | null = null
-    const values = rows.map(artwork => valueFor(artwork.id, column))
+    const values = rows.filter(artwork => comparisonDates === null || acquiredOnDate(artwork, column.date))
+      .map(artwork => valueFor(artwork.id, column))
     const amounts = totalsFor(column)
     if (mixedReport && amounts.length === 1) {
       total = { currency: amounts[0][0], amount: amounts[0][1] }
@@ -608,6 +616,7 @@ export default function ValuationsHistoryPage() {
           acquisitionCost: getTotalAcquisitionCost(artwork),
           insuranceValue: artwork.insurance_value,
           insuranceCurrency: artwork.insurance_currency,
+          notAcquired: columns.map(column => comparisonDates !== null && !acquiredOnDate(artwork, column.date)),
           valuations: columns.map(column => {
             if (column.kind === 'valuation') return valuationFor(artwork.id, column.expertId, column.date)
             const value = displayedInsurance.get(artwork.id)?.get(column.date)
@@ -644,6 +653,10 @@ export default function ValuationsHistoryPage() {
     const groups = dates.map(date => ({ date, columns: columns.filter(column => column.date === date) }))
     const tableColumns = groups.flatMap(group => group.columns)
     const headerRows = dates.length ? 2 : 1
+    const tableRows = print && comparisonDates !== null && dates.some(Boolean)
+      ? rows.filter(artwork => dates.some(date => date && acquiredOnDate(artwork, date)))
+      : rows
+    const tableAcquisitionTotal = print ? acquisitionTotalFor(tableRows) : acquisitionTotal
     return (
       <table className="valuations-history-table w-full border-collapse text-sm"
         style={{ '--valuation-min-width': `${26 + 7 * Number(showAcquisitionDate) + 10 * Number(showLocation) + 9 * (Number(showAcquisitionCost) + tableColumns.length)}rem` } as CSSProperties}>
@@ -697,7 +710,7 @@ export default function ValuationsHistoryPage() {
           )}
         </thead>
         <tbody>
-          {rows.map(artwork => {
+          {tableRows.map(artwork => {
             const description = artworkDescription(artwork)
             const artist = [artwork.artist?.first_name, artwork.artist?.last_name].filter(Boolean).join(' ')
             return (
@@ -738,7 +751,9 @@ export default function ValuationsHistoryPage() {
                   const value = valueFor(artwork.id, column)
                   return (
                     <td key={`${date}:${column.kind === 'insurance' ? 'insurance' : column.expertId}`} className={`valuation-amount p-3 text-right tabular-nums${index === 0 ? ' valuation-date-start' : ''}`}>
-                      {value?.amount === 0 || !value
+                      {comparisonDates !== null && !acquiredOnDate(artwork, date)
+                        ? 'Not acquired'
+                        : value?.amount === 0 || !value
                         ? 'For reference'
                         : value?.currency ? formatValuationAmount(value.amount, value.currency) : '—'}
                     </td>
@@ -748,13 +763,13 @@ export default function ValuationsHistoryPage() {
             )
           })}
         </tbody>
-        {rows.length > 0 && (dates.length > 0 || showAcquisitionCost) && (
+        {tableRows.length > 0 && (dates.length > 0 || showAcquisitionCost) && (
           <tfoot>
             <tr className="border-t bg-gray-50 align-top">
               <td colSpan={3 + Number(showAcquisitionDate) + Number(showLocation)} className="p-3 text-right font-semibold">Total</td>
               {showAcquisitionCost && (
                 <td className="valuation-amount p-3 text-right tabular-nums">
-                  {acquisitionTotal === null ? 'Incomplete (missing cost or rate)' : formatAmount(acquisitionTotal, 'EUR')}
+                  {tableAcquisitionTotal === null ? 'Incomplete (missing cost or rate)' : formatAmount(tableAcquisitionTotal, 'EUR')}
                 </td>
               )}
               {groups.flatMap(({ date, columns: groupColumns }) => groupColumns.map((column, index) => {
@@ -778,7 +793,7 @@ export default function ValuationsHistoryPage() {
     const currentPage = printDates[printDates.length - 1]
     const currentCount = columns.filter(column => currentPage?.includes(column.date)).length
     const dateCount = columns.filter(column => column.date === date).length
-    if (!currentPage || currentCount + dateCount > printColumnLimit) printDates.push([date])
+    if (!currentPage || comparisonDates !== null || currentCount + dateCount > printColumnLimit) printDates.push([date])
     else currentPage.push(date)
   }
   if (!printDates.length) printDates.push([])
@@ -879,7 +894,7 @@ export default function ValuationsHistoryPage() {
       </div>
       <fieldset className="no-print rounded border p-4">
         <legend className="px-1 text-sm font-medium">Evaluation dates</legend>
-        <p className="mb-3 text-sm text-gray-600">Evaluation date defaults to the latest recorded fair market value date for the selected client. You can change it and choose up to four comparison dates. Each date shows the latest fair market value for each artwork and expert, and the latest insurance value, recorded on or before that date. Undated insurance values are shown separately as a reference, never assigned to a comparison date. Zero and missing values are shown as For reference. Select All dates to return to the recorded valuation history.</p>
+        <p className="mb-3 text-sm text-gray-600">Evaluation date defaults to the latest recorded fair market value date for the selected client. You can change it and choose up to four comparison dates. Each date shows the latest fair market value for each artwork and expert, and the latest insurance value, recorded on or before that date. Artworks are excluded from dates before their acquisition; artworks without an acquisition date remain visible. Undated insurance values are shown separately as a reference, never assigned to a comparison date. Zero and missing values are shown as For reference. Select All dates to return to the recorded valuation history.</p>
         {!loading && !error && (
           <div className="mb-3 text-sm">
             <p className="font-medium">Recorded fair market value dates</p>
