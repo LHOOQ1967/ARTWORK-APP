@@ -1499,6 +1499,30 @@ steps: create the test-project environment file, create fictional data,
 enable the test project's Data API, then validate application workflows
 under Node 24 before planning the production runtime upgrade.
 
+#### Pending migrations on the test project
+
+Production `main` keeps advancing while the Node 24 test is prepared, so
+the test project's migration history can fall behind the repository.
+`scripts\test-push-migrations.ps1` applies pending repository migrations
+to the isolated test project only: the Session pooler is hard-coded to
+`sontvcvvtftvivysiccg`, the database password is prompted locally and a
+private `migration-push-test-<run>` report directory is written to the
+company share with a redacted log. It needs neither Docker nor a local
+PostgreSQL installation.
+
+```powershell
+& .\scripts\test-push-migrations.ps1             # dry run only, lists pending migrations
+& .\scripts\test-push-migrations.ps1 -Execute    # dry run, then asks to retype the project ref and applies
+```
+
+The apply stage uses plain `supabase db push`, so any divergence between
+the recorded migration history and the repository surfaces as an error
+instead of being silently reconciled. Migrations are applied verbatim for
+parity with production; note that production migrations may include broad
+`GRANT ALL ... TO authenticated` statements on new tables, which should be
+reviewed as a production-wide concern rather than narrowed only on the
+test project.
+
 The partial table restore had omitted the sequence defaults for
 `artworks_change_log.id` and `library_books.legacy_no`. On 29 November 2026,
 the defaults were restored in the test project after checking that both
