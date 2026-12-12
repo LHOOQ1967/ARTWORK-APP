@@ -3,7 +3,41 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-12 (Node 24 and Next.js 16.4.6)
+## Latest deployment: 2026-12-12 (Market Live/Online auctions and layout)
+
+- Deployed source: `origin/main` at
+  `c6133c7229fc8ca023d9a086caf9963375793d75`, cloned by the Builder into
+  `/srv/customer/artmuse-staging-20261212-Kq7mXd` (`git rev-parse HEAD`
+  matched). Checks before release under Node 24.14.1: TypeScript and ESLint
+  clean, 120 test files / 1218 tests passed.
+- Content: compact Market layout (Akzidenz Bold titles, 24 px buttons), Market
+  draft cache, future-only section menu sorted by next date, Live/Online
+  auction type with local start/end date and time, chronological sale order,
+  calendar ordered by next sale, Shipments "Condition Report Héritier" field.
+- Database: migrations `20261212190000`, `20261212203000` and
+  `20261212210000` were applied to production before the code, each with the
+  operator's explicit approval. `supabase db push --remote --skip-vault
+  --dry-run` reported the remote database up to date just before the build.
+- Active Manager path: `/artmuse-staging-20261212-Kq7mXd`.
+  Active SSH path: `/srv/customer/artmuse-staging-20261212-Kq7mXd`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261212-hpqfir` (Node 24 release, Next.js 16.4.6).
+- Backup of the previous release (server only, not copied locally or to the
+  share): `/srv/customer/artmuse-backup-20261212b-RktC68/active-release.tar`,
+  1,409,392,640 bytes, SHA256
+  `db5f9ff6f1cb39abc1c4cff882681197514b0632fd6d817f4f3a047fb100c305`,
+  required entries verified.
+- Builder: `STAGING_INSTALL_OK` and `STAGING_BUILD_OK`, automatic reinstallation
+  **No**, wrapper ended with `exit 1`. BUILD_ID `xTqFTyY-qEjhrcyz-Zd2v`,
+  Next.js 16.4.6. `.env.production` copied from the previous release (mode
+  `600`).
+- Switch: build command restored to `true`, path changed, one restart. Node 24
+  unchanged. `/`, `/login` and `www` returned 200, static assets returned 200
+  and the served HTML carried the new BUILD_ID. Signed-in pages were not
+  tested by the assistant; the operator validates them and watches logs for
+  24-48 hours.
+
+## Previous deployment: 2026-12-12 (Node 24 and Next.js 16.4.6)
 
 - Deployed source: `origin/main` at `b339b66` plus commit `613b5ff`
   (`package.json` and `package-lock.json` only: Next.js and
@@ -55,10 +89,10 @@ through the Manager Builder, followed by a site execution-path switch.
   Supabase "Automatically expose new tables" on production is a separate
   change, not part of this deployment.
 
-This directory is active production. Never reinstall dependencies or rebuild
-there. Preserve the previous release and backup for rollback.
+Never reinstall dependencies or rebuild in an active release directory.
+Preserve the previous release and backup for rollback.
 
-## Previous deployment: 2026-12-11
+## Older deployment: 2026-12-11
 
 - Deployed source: `main` at `a8be966` with valuation comparison changes
   from `15561c6`; Node 20 and Next.js 16.2.3 remain in use. The deployed

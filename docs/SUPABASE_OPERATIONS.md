@@ -366,6 +366,21 @@ subsequent dry-run showed no pending migrations.
 Rollback: drop the table and the column and restore the previous view
 definition from `20261122191000_add_market_auction_city.sql`.
 
+### Market Live/Online auctions
+
+`20261212203000_add_market_auction_type.sql` adds `auction_type` (`Live` or
+`Online`, NULL treated as Live), `online_start_date` and `online_end_date`
+(end not before start) to `market_section_items`.
+`20261212210000_add_market_online_times.sql` adds `online_start_time` and
+`online_end_time` (`time`). Both append the new columns at the end of
+`v_market_section_items`. Online sales replace the sale date/time and extra
+sale times; the app requires all four values when saving and sorts sales by end
+date and time. Both migrations were applied to the linked production project on
+2026-12-12 after operator approval, before the matching release. Online sales
+entered before the time migration need their times completed in edit mode.
+Rollback: drop the columns and restore the previous view definition from
+`20261109120000_add_market_paddle_places.sql` plus later column additions.
+
 ### Stored artwork thumbnails
 
 Apply `20261025200000_add_stored_artwork_thumbnails.sql` before the matching
