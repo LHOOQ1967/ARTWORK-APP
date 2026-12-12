@@ -1499,6 +1499,24 @@ steps: create the test-project environment file, create fictional data,
 enable the test project's Data API, then validate application workflows
 under Node 24 before planning the production runtime upgrade.
 
+On 12 December 2026, the merged `deploy/node24-test` branch (commit
+`9cb0cf4`: Next.js 16.4.6 plus the day's production `main`; local Node 24.14.1
+checks passed: type check, lint, 1204 tests and a production build) was
+deployed again to the same isolated test hosting. The `git archive` zip
+(SHA-256 `540f1fe0d0fdedb847d24d3fc1e4015719166a1057acb871e862faacfb4ceda0`)
+was uploaded by SFTP, verified and extracted into
+`/srv/customer/node24-staging-20261212-PqRErW`, then built by the Builder with
+placeholder Supabase values on server Node 24.22.3 (`NODE24_BUILD_OK`,
+`.next/BUILD_ID` present, Next.js 16.4.6, no build errors). The Builder
+command was restored to `true`, the site location was switched to
+`/node24-staging-20261212-PqRErW` and the application was started once. The
+log reported `Server ready on port 3000`; HTTPS `/login` and `/` returned 200
+with Next.js headers and the nine static assets referenced by `/login`
+returned 200. The previous test release (`/sites/node24-test.bfas.ch`, 29
+November) is kept for rollback. The test site still holds placeholder values
+only and is not connected to any Supabase project; production was not
+touched.
+
 #### Pending migrations on the test project
 
 Production `main` keeps advancing while the Node 24 test is prepared, so
