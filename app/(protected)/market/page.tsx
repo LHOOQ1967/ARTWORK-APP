@@ -15,6 +15,7 @@ type MarketCategory = 'Foire' | 'Ventes aux enchères' | 'Autre';
 type MarketItemType = 'web_link' | 'document';
 type CatalogueStatus = 'Yes' | 'No' | 'Received' | 'Printed';
 type PaddlePlacesStatus = 'No' | 'Yes 1' | 'Yes 2';
+type AuctionType = 'Live' | 'Online';
 type ItemSortMode = 'label_asc' | 'created_desc' | 'auction_datetime_asc';
 type MarketViewMode = 'sections' | 'calendar' | 'fairs';
 
@@ -66,6 +67,9 @@ type MarketSectionItemView = {
   auction_house: string | null;
   auction_datetime: string | null;
   auction_city: string | null;
+  auction_type: AuctionType | null;
+  online_start_date: string | null;
+  online_end_date: string | null;
   catalogue_status: CatalogueStatus | null;
   paddle_places: PaddlePlacesStatus | null;
   document_id: string | null;
@@ -113,6 +117,9 @@ type EditState = {
   documentType: string;
   auctionHouse: string;
   auctionCity: string;
+  auctionType: AuctionType;
+  onlineStartDate: string;
+  onlineEndDate: string;
   auctionDate: string;
   auctionTime: string;
   lotInfo: string;
@@ -141,6 +148,29 @@ type MarketDraft = {
   sectionEditState?: SectionEditState;
   editState?: EditState;
 };
+
+// Drafts saved before the auction type existed lack these fields.
+const EMPTY_AUCTION_TYPE_FIELDS = {
+  auctionType: 'Live' as AuctionType,
+  onlineStartDate: '',
+  onlineEndDate: '',
+};
+
+// Online sales run between two dates; live sales keep the date and time fields.
+function validateOnlineDates(start: string, end: string) {
+  if (!start || !end) return 'Enter the start and end dates of the online auction.';
+  if (end < start) return 'The online auction end date must not be before its start date.';
+  return null;
+}
+
+function auctionTypeColumns(form: Pick<EditState, 'auctionType' | 'onlineStartDate' | 'onlineEndDate'>) {
+  const online = form.auctionType === 'Online';
+  return {
+    auction_type: form.auctionType,
+    online_start_date: online ? form.onlineStartDate || null : null,
+    online_end_date: online ? form.onlineEndDate || null : null,
+  };
+}
 
 function hasText(...values: Array<string | undefined>) {
   return values.some((value) => Boolean(value?.trim()));
@@ -196,6 +226,11 @@ function formatAuctionDateTimeLocal(dateTime?: string | null) {
   if (!auctionTime) return `${dateLabel} (heure locale)`;
 
   return `${dateLabel}, ${auctionTime} (heure locale)`;
+}
+
+function formatOnlineRange(start?: string | null, end?: string | null) {
+  if (start && end) return `${formatDisplayDate(start)} – ${formatDisplayDate(end)}`;
+  return formatDisplayDate(start || end || '');
 }
 
 function buildAuctionDateTime(date?: string, time?: string) {
@@ -370,8 +405,8 @@ function sortItems(
     }
 
     if (mode === 'auction_datetime_asc' && sectionCategory === 'Ventes aux enchères') {
-      const aValue = a.auction_datetime ?? '9999-12-31T23:59:59';
-      const bValue = b.auction_datetime ?? '9999-12-31T23:59:59';
+      const aValue = a.auction_datetime ?? (a.online_start_date ? `${a.online_start_date}T00:00:00` : '9999-12-31T23:59:59');
+      const bValue = b.auction_datetime ?? (b.online_start_date ? `${b.online_start_date}T00:00:00` : '9999-12-31T23:59:59');
 
       if (aValue < bValue) return -1;
       if (aValue > bValue) return 1;
@@ -408,6 +443,9 @@ function makeEditState(item: MarketSectionItemView): EditState {
     documentType: item.document_type ?? 'market_pdf',
     auctionHouse: item.auction_house ?? '',
     auctionCity: item.auction_city ?? '',
+    auctionType: item.auction_type ?? 'Live',
+    onlineStartDate: item.online_start_date ?? '',
+    onlineEndDate: item.online_end_date ?? '',
     auctionDate,
     auctionTime,
     lotInfo: item.lot_info ?? '',
@@ -942,6 +980,9 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
     documentType: 'market_pdf',
     auctionHouse: '',
     auctionCity: '',
+    auctionType: 'Live',
+    onlineStartDate: '',
+    onlineEndDate: '',
     auctionDate: '',
     auctionTime: '',
     lotInfo: '',
@@ -1008,8 +1049,10 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
     });
 
     if (merged.length > 0) {
+      const today = getLocalDateKey(new Date());
+      const firstFutureId = merged.find((section) => !isPastSection(section, today))?.id ?? '';
       setItemForm((prev) => (
-        prev.sectionId ? prev : { ...prev, sectionId: merged[0].id }
+        prev.sectionId ? prev : { ...prev, sectionId: firstFutureId }
       ));
     }
 
@@ -1051,10 +1094,12 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
       restored = true;
     }
     if (draft?.itemForm) {
-      const sectionId = sections.some((section) => section.id === draft.itemForm?.sectionId)
+      const today = getLocalDateKey(new Date());
+      const futureSections = sections.filter((section) => !isPastSection(section, today));
+      const sectionId = futureSections.some((section) => section.id === draft.itemForm?.sectionId)
         ? draft.itemForm.sectionId
-        : sections[0]?.id ?? '';
-      setItemForm({ ...draft.itemForm, sectionId });
+        : futureSections[0]?.id ?? '';
+      setItemForm({ ...EMPTY_AUCTION_TYPE_FIELDS, ...draft.itemForm, sectionId });
       restored = true;
     }
     const sectionToEdit = draft?.sectionEditState;
@@ -1065,7 +1110,7 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
     const itemToEdit = draft?.editState;
     if (itemToEdit && sections.some((section) => section.items.some((item) => item.id === itemToEdit.id))) {
       setEditingItemId(itemToEdit.id);
-      setEditState(itemToEdit);
+      setEditState({ ...EMPTY_AUCTION_TYPE_FIELDS, ...itemToEdit });
       restored = true;
     }
     if (restored) setMessage('Unsaved entries were restored. Select any attached file again.');
@@ -1083,7 +1128,8 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
       itemForm.sessions.length > 0 ||
       hasText(
         itemForm.label, itemForm.url, itemForm.notes, itemForm.auctionHouse, itemForm.auctionCity,
-        itemForm.auctionDate, itemForm.auctionTime, itemForm.lotInfo, itemForm.catalogueStatus
+        itemForm.auctionDate, itemForm.auctionTime, itemForm.lotInfo, itemForm.catalogueStatus,
+        itemForm.onlineStartDate, itemForm.onlineEndDate
       )
     ) {
       draft.itemForm = itemForm;
@@ -1095,6 +1141,10 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
 
 
 const todayDate = getLocalDateKey(new Date());
+  const futureSections = useMemo(
+    () => sections.filter((section) => !isPastSection(section, todayDate)),
+    [sections, todayDate]
+  );
 const displaySections = useMemo(() => {
   const sortedSections = sections.map((section) => ({
     ...section,
@@ -1236,18 +1286,28 @@ const fairCalendarSections = useMemo(() => displaySections
       return;
     }
 
-    if (editState.sessions.length > 0 && !editState.auctionDate) {
+    const isAuctionItem = sections.find((section) => section.id === item.section_id)?.category === 'Ventes aux enchères';
+    const isOnline = isAuctionItem && editState.auctionType === 'Online';
+    const onlineError = isOnline ? validateOnlineDates(editState.onlineStartDate, editState.onlineEndDate) : null;
+    if (onlineError) {
+      setErrorMessage(onlineError);
+      setSaving(false);
+      return;
+    }
+    const editedSessions = isOnline ? [] : editState.sessions;
+
+    if (editedSessions.length > 0 && !editState.auctionDate) {
       setErrorMessage('Enter the sale date before adding sale times.');
       setSaving(false);
       return;
     }
-    if (editState.sessions.some((session) => !session.time)) {
+    if (editedSessions.some((session) => !session.time)) {
       setErrorMessage('Enter a time for each additional sale time.');
       setSaving(false);
       return;
     }
 
-    const sessionsWithIds = editState.sessions.map((session) => ({
+    const sessionsWithIds = editedSessions.map((session) => ({
       ...session,
       id: session.id ?? crypto.randomUUID(),
     }));
@@ -1255,7 +1315,7 @@ const fairCalendarSections = useMemo(() => displaySections
 
     const auctionHouse = editState.auctionHouse.trim() || null;
     const auctionCity = editState.auctionCity.trim() || null;
-    const auctionDateTime = buildAuctionDateTime(editState.auctionDate, editState.auctionTime);
+    const auctionDateTime = isOnline ? null : buildAuctionDateTime(editState.auctionDate, editState.auctionTime);
     const notes = editState.notes.trim() || null;
     const addedAt = editState.addedAt || item.added_at;
 
@@ -1270,6 +1330,7 @@ const fairCalendarSections = useMemo(() => displaySections
         auction_datetime: auctionDateTime,
         lot_info: editState.lotInfo.trim() || null,
         catalogue_status: editState.catalogueStatus || null,
+        ...(isAuctionItem ? auctionTypeColumns(editState) : {}),
         ...(item.item_type === 'web_link' ? { url } : {}),
       })
       .eq('id', item.id);
@@ -1306,7 +1367,7 @@ const fairCalendarSections = useMemo(() => displaySections
     }
 
     const removedSessionIds = item.sessions
-      .filter((session) => !editState.sessions.some((edited) => edited.id === session.id))
+      .filter((session) => !editedSessions.some((edited) => edited.id === session.id))
       .map((session) => session.id);
     if (removedSessionIds.length > 0) {
       const { error } = await supabase
@@ -1582,10 +1643,12 @@ const fairCalendarSections = useMemo(() => displaySections
     const addedAt = itemForm.addedAt || new Date().toISOString().slice(0, 10);
     const auctionHouse = itemForm.auctionHouse.trim() || null;
     const auctionCity = itemForm.auctionCity.trim() || null;
-    const auctionDateTime = buildAuctionDateTime(itemForm.auctionDate, itemForm.auctionTime);
+    const isOnlineItem = isAuctionItemSection && itemForm.auctionType === 'Online';
+    const auctionDateTime = isOnlineItem ? null : buildAuctionDateTime(itemForm.auctionDate, itemForm.auctionTime);
+    const auctionTypeFields = isAuctionItemSection ? auctionTypeColumns(itemForm) : {};
     const lotInfo = isAuctionItemSection ? itemForm.lotInfo.trim() || null : null;
     const sessionRowsFor = (itemId: string) =>
-      (isAuctionItemSection ? itemForm.sessions : [])
+      (isAuctionItemSection && !isOnlineItem ? itemForm.sessions : [])
         .map((session) => ({
           item_id: itemId,
           session_datetime: buildAuctionDateTime(itemForm.auctionDate, session.time),
@@ -1593,8 +1656,8 @@ const fairCalendarSections = useMemo(() => displaySections
         }))
         .filter((row) => row.session_datetime);
 
-    if (!sectionId) {
-      setErrorMessage('Veuillez sélectionner une section.');
+    if (!sectionId || !futureSections.some((section) => section.id === sectionId)) {
+      setErrorMessage('Please select an upcoming section.');
       setSaving(false);
       return;
     }
@@ -1605,12 +1668,21 @@ const fairCalendarSections = useMemo(() => displaySections
       return;
     }
 
-    if (isAuctionItemSection && itemForm.sessions.length > 0 && !itemForm.auctionDate) {
+    if (isOnlineItem) {
+      const onlineError = validateOnlineDates(itemForm.onlineStartDate, itemForm.onlineEndDate);
+      if (onlineError) {
+        setErrorMessage(onlineError);
+        setSaving(false);
+        return;
+      }
+    }
+
+    if (isAuctionItemSection && !isOnlineItem && itemForm.sessions.length > 0 && !itemForm.auctionDate) {
       setErrorMessage('Enter the sale date before adding sale times.');
       setSaving(false);
       return;
     }
-    if (isAuctionItemSection && itemForm.sessions.some((session) => !session.time)) {
+    if (isAuctionItemSection && !isOnlineItem && itemForm.sessions.some((session) => !session.time)) {
       setErrorMessage('Enter a time for each additional sale time.');
       setSaving(false);
       return;
@@ -1638,6 +1710,7 @@ const fairCalendarSections = useMemo(() => displaySections
         auction_datetime: auctionDateTime,
         lot_info: lotInfo,
         catalogue_status: isAuctionItemSection ? itemForm.catalogueStatus || null : null,
+        ...auctionTypeFields,
       }).select('id').single();
 
       if (error) {
@@ -1670,6 +1743,9 @@ const fairCalendarSections = useMemo(() => displaySections
         documentType: 'market_pdf',
         auctionHouse: '',
         auctionCity: '',
+        auctionType: 'Live',
+        onlineStartDate: '',
+        onlineEndDate: '',
         auctionDate: '',
         auctionTime: '',
         lotInfo: '',
@@ -1705,6 +1781,7 @@ const fairCalendarSections = useMemo(() => displaySections
         auction_datetime: auctionDateTime,
         lot_info: lotInfo,
         catalogue_status: isAuctionItemSection ? itemForm.catalogueStatus || null : null,
+        ...auctionTypeFields,
       })
       .select('id')
       .single();
@@ -1788,6 +1865,9 @@ const fairCalendarSections = useMemo(() => displaySections
       documentType: 'market_pdf',
       auctionHouse: '',
       auctionCity: '',
+      auctionType: 'Live',
+      onlineStartDate: '',
+      onlineEndDate: '',
       auctionDate: '',
       auctionTime: '',
       lotInfo: '',
@@ -2668,6 +2748,11 @@ const fairCalendarSections = useMemo(() => displaySections
                                     {item.label}
                                   </div>
                                 )}
+                                {saleTimes.length === 0 && section.category === 'Ventes aux enchères' && item.auction_type === 'Online' ? (
+                                  <span style={styles.itemMetaText}>
+                                    Online · {formatOnlineRange(item.online_start_date, item.online_end_date)}
+                                  </span>
+                                ) : null}
                                 {saleTimes.map((saleTime) => {
                                     const outlookUrl = section.category === 'Ventes aux enchères'
                                       ? buildOutlookEventUrl({
@@ -3013,6 +3098,58 @@ const fairCalendarSections = useMemo(() => displaySections
                               </div>
                               ) : null}
 
+                              {section.category === 'Ventes aux enchères' ? (
+                                <div>
+                                  <label htmlFor={`item-type-${item.id}`} style={styles.label}>Auction type</label>
+                                  <select
+                                    id={`item-type-${item.id}`}
+                                    value={editState.auctionType}
+                                    onChange={(e) =>
+                                      setEditState((prev) =>
+                                        prev ? { ...prev, auctionType: e.target.value as AuctionType } : prev
+                                      )
+                                    }
+                                    style={styles.input}
+                                  >
+                                    <option value="Live">Live</option>
+                                    <option value="Online">Online</option>
+                                  </select>
+                                </div>
+                              ) : null}
+
+                              {section.category === 'Ventes aux enchères' && editState.auctionType === 'Online' ? (
+                                <div style={twoColumnsResponsiveStyle}>
+                                  <div>
+                                    <label htmlFor={`item-online-start-${item.id}`} style={styles.label}>Start date</label>
+                                    <input
+                                      id={`item-online-start-${item.id}`}
+                                      type="date"
+                                      value={editState.onlineStartDate}
+                                      onChange={(e) =>
+                                        setEditState((prev) =>
+                                          prev ? { ...prev, onlineStartDate: e.target.value } : prev
+                                        )
+                                      }
+                                      style={styles.input}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label htmlFor={`item-online-end-${item.id}`} style={styles.label}>End date</label>
+                                    <input
+                                      id={`item-online-end-${item.id}`}
+                                      type="date"
+                                      value={editState.onlineEndDate}
+                                      min={editState.onlineStartDate || undefined}
+                                      onChange={(e) =>
+                                        setEditState((prev) =>
+                                          prev ? { ...prev, onlineEndDate: e.target.value } : prev
+                                        )
+                                      }
+                                      style={styles.input}
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
                               <div style={twoColumnsResponsiveStyle}>
                                 <div>
                                   <label style={styles.label}>Date de vente</label>
@@ -3042,6 +3179,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                   />
                                 </div>
                               </div>
+                              )}
 
                               {section.category === 'Ventes aux enchères' ? (
                                 <>
@@ -3063,6 +3201,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     />
                                   </div>
 
+                                  {editState.auctionType === 'Live' ? (
                                   <AuctionSessionsEditor
                                     sessions={editState.sessions}
                                     onChange={(sessions) =>
@@ -3072,6 +3211,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     idPrefix={`edit-${item.id}`}
                                     originalSaleDate={parseAuctionDateTimeRaw(item.auction_datetime).auctionDate}
                                   />
+                                  ) : null}
                                 </>
                               ) : null}
 
@@ -3285,7 +3425,7 @@ const fairCalendarSections = useMemo(() => displaySections
                       style={styles.input}
                     >
                       <option value="">Choisir une section</option>
-                      {sections.map((section) => (
+                      {futureSections.map((section) => (
                         <option key={section.id} value={section.id}>
                           {section.title}
                         </option>
@@ -3473,6 +3613,52 @@ const fairCalendarSections = useMemo(() => displaySections
                   </div>
                   ) : null}
 
+                  {isAuctionItemSection ? (
+                    <div>
+                      <label htmlFor="item-auction-type" style={styles.label}>Auction type</label>
+                      <select
+                        id="item-auction-type"
+                        value={itemForm.auctionType}
+                        onChange={(e) =>
+                          setItemForm((prev) => ({ ...prev, auctionType: e.target.value as AuctionType }))
+                        }
+                        style={styles.input}
+                      >
+                        <option value="Live">Live</option>
+                        <option value="Online">Online</option>
+                      </select>
+                    </div>
+                  ) : null}
+
+                  {isAuctionItemSection && itemForm.auctionType === 'Online' ? (
+                    <div style={twoColumnsResponsiveStyle}>
+                      <div>
+                        <label htmlFor="item-online-start" style={styles.label}>Start date</label>
+                        <input
+                          id="item-online-start"
+                          type="date"
+                          value={itemForm.onlineStartDate}
+                          onChange={(e) =>
+                            setItemForm((prev) => ({ ...prev, onlineStartDate: e.target.value }))
+                          }
+                          style={styles.input}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="item-online-end" style={styles.label}>End date</label>
+                        <input
+                          id="item-online-end"
+                          type="date"
+                          value={itemForm.onlineEndDate}
+                          min={itemForm.onlineStartDate || undefined}
+                          onChange={(e) =>
+                            setItemForm((prev) => ({ ...prev, onlineEndDate: e.target.value }))
+                          }
+                          style={styles.input}
+                        />
+                      </div>
+                    </div>
+                  ) : (
                   <div style={twoColumnsResponsiveStyle}>
                     <div>
                       <label htmlFor="item-auction-date" style={styles.label}>Date de vente</label>
@@ -3501,6 +3687,7 @@ const fairCalendarSections = useMemo(() => displaySections
                       />
                     </div>
                   </div>
+                  )}
 
                   {isAuctionItemSection ? (
                     <>
@@ -3520,12 +3707,14 @@ const fairCalendarSections = useMemo(() => displaySections
                         />
                       </div>
 
+                      {itemForm.auctionType === 'Live' ? (
                       <AuctionSessionsEditor
                         sessions={itemForm.sessions}
                         onChange={(sessions) => setItemForm((prev) => ({ ...prev, sessions }))}
                         disabled={saving}
                         idPrefix="new-item"
                       />
+                      ) : null}
                     </>
                   ) : null}
 
@@ -3546,15 +3735,15 @@ const fairCalendarSections = useMemo(() => displaySections
                   <div style={styles.formActionsRight}>
                     <button
                       type="submit"
-                      disabled={saving || sections.length === 0}
-                      style={getButtonStyle('primary', saving || sections.length === 0)}
+                      disabled={saving || futureSections.length === 0}
+                      style={getButtonStyle('primary', saving || futureSections.length === 0)}
                     >
                       <span>+</span>
                       <span>Ajouter la ressource</span>
                     </button>
                   </div>
 
-                  {sections.length === 0 ? <p style={styles.helperText}>Crée d’abord une section avant d’ajouter une ressource.</p> : null}
+                  {futureSections.length === 0 ? <p style={styles.helperText}>No upcoming section is available. Create a section with a future date before adding a resource.</p> : null}
                 </form>
               </div>
             </div>

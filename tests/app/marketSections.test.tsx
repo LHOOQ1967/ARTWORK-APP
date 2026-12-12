@@ -342,6 +342,60 @@ describe('Art Market section auction fields', () => {
     expect(container.textContent).not.toContain('Unsaved entries were restored')
   })
 
+  it('only offers upcoming sections when adding a resource', async () => {
+    mocks.sections.unshift(section('past-sec', 'Past section', 'Foire', '2000-01-01'))
+    await renderPage()
+    const sectionSelect = [...container.querySelectorAll('select')]
+      .find((select) => select.querySelector('option[value="fair"]'))!
+    const values = [...sectionSelect.options].map((option) => option.value)
+    expect(values).toEqual(['', 'auction', 'fair'])
+    expect(sectionSelect.value).toBe('auction')
+  })
+
+  it('saves an Online auction with start and end dates and no sale time', async () => {
+    await renderPage()
+    const typeSelect = container.querySelector<HTMLSelectElement>('#item-auction-type')!
+    expect(typeSelect.value).toBe('Live')
+    await act(async () => {
+      typeSelect.value = 'Online'
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.querySelector('#item-auction-date')).toBeNull()
+    expect(container.querySelector('#item-auction-time')).toBeNull()
+    expect([...container.querySelectorAll('button')].some((button) => button.textContent?.includes('Add sale time'))).toBe(false)
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-label')!, 'Online sale')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-url')!, 'https://example.com')
+    const form = typeSelect.closest('form')!
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(container.textContent).toContain('Enter the start and end dates of the online auction.')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-start')!, '2099-12-05')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-end')!, '2099-12-01')
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(container.textContent).toContain('end date must not be before')
+    expect(mocks.writes).toHaveLength(0)
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-end')!, '2099-12-12')
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(mocks.writes.find((write) => write.table === 'market_section_items')?.values).toMatchObject({
+      auction_type: 'Online',
+      online_start_date: '2099-12-05',
+      online_end_date: '2099-12-12',
+      auction_datetime: null,
+    })
+  })
+
+  it('shows the date range of an Online auction in the list', async () => {
+    mocks.items = [{
+      ...item('auction-item', 'auction', 'Online sale'),
+      auction_datetime: null,
+      auction_type: 'Online',
+      online_start_date: '2099-12-05',
+      online_end_date: '2099-12-12',
+    }]
+    await renderPage()
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    expect(container.textContent).toContain('Online ·')
+  })
+
   it('only offers the Catalogue field when the selected section is an auction', async () => {
     await renderPage()
     const sectionsButton = [...container.querySelectorAll('button')]
