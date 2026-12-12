@@ -392,6 +392,11 @@ async function fetchMarketData(): Promise<MarketDataResult> {
 
 
 
+function getAuctionSortValue(item: MarketSectionItemView) {
+  if (item.auction_type === 'Online' && item.online_end_date) return `${item.online_end_date}T23:59:59`;
+  return item.auction_datetime ?? null;
+}
+
 function sortItems(
   items: MarketSectionItemView[],
   mode: ItemSortMode,
@@ -405,12 +410,20 @@ function sortItems(
     }
 
     if (mode === 'auction_datetime_asc' && sectionCategory === 'Ventes aux enchères') {
-      const aValue = a.auction_datetime ?? (a.online_start_date ? `${a.online_start_date}T00:00:00` : '9999-12-31T23:59:59');
-      const bValue = b.auction_datetime ?? (b.online_start_date ? `${b.online_start_date}T00:00:00` : '9999-12-31T23:59:59');
+      // Closest to today first: upcoming sales (soonest first), then past sales (most recent first).
+      // Online sales are ranked by their end date.
+      const today = getLocalDateKey(new Date());
+      const aValue = getAuctionSortValue(a);
+      const bValue = getAuctionSortValue(b);
+      const aPast = aValue !== null && aValue.slice(0, 10) < today;
+      const bPast = bValue !== null && bValue.slice(0, 10) < today;
 
-      if (aValue < bValue) return -1;
-      if (aValue > bValue) return 1;
-
+      if (aValue === null && bValue !== null) return 1;
+      if (aValue !== null && bValue === null) return -1;
+      if (aValue !== null && bValue !== null) {
+        if (aPast !== bPast) return aPast ? 1 : -1;
+        if (aValue !== bValue) return aPast ? (aValue < bValue ? 1 : -1) : (aValue < bValue ? -1 : 1);
+      }
       // en cas d'égalité sur la date de vente, on met les plus récents d'abord
       if (a.created_at > b.created_at) return -1;
       if (a.created_at < b.created_at) return 1;

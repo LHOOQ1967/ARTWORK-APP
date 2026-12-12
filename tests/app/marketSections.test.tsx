@@ -396,6 +396,26 @@ describe('Art Market section auction fields', () => {
     expect(container.textContent).toContain('Online ·')
   })
 
+  it('sorts sales closest to today first, using the end date of online sales', async () => {
+    const dated = (id: string, label: string, fields: Record<string, unknown>) => ({
+      ...item(id, 'auction', label), auction_datetime: null, ...fields,
+    })
+    mocks.items = [
+      dated('old', 'Old sale', { auction_datetime: '2000-01-01T10:00:00' }),
+      dated('recent', 'Recent sale', { auction_datetime: '2001-01-01T10:00:00' }),
+      dated('far', 'Far sale', { auction_datetime: '2099-12-31T10:00:00' }),
+      dated('online', 'Online sale', { auction_type: 'Online', online_start_date: '2099-01-01', online_end_date: '2099-06-30' }),
+      dated('undated', 'Undated sale', {}),
+    ]
+    await renderPage()
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    const order = ['Online sale', 'Far sale', 'Recent sale', 'Old sale', 'Undated sale']
+    const text = container.textContent!
+    const positions = order.map((label) => text.indexOf(label))
+    expect(positions.every((position) => position >= 0)).toBe(true)
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+  })
+
   it('only offers the Catalogue field when the selected section is an auction', async () => {
     await renderPage()
     const sectionsButton = [...container.querySelectorAll('button')]
