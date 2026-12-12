@@ -630,7 +630,7 @@ const styles: Record<string, CSSProperties> = {
   },
   sectionTitleText: {
     margin: 0,
-    fontSize: '21px',
+    fontSize: '16px',
     fontWeight: 400,
   },
   metaRow: {
@@ -638,7 +638,7 @@ const styles: Record<string, CSSProperties> = {
     flexWrap: 'wrap',
     gap: '16px',
     color: '#334155',
-    fontSize: '16px',
+    fontSize: '12.8px',
     fontWeight: 500,
   },
   noteText: {
@@ -2409,14 +2409,13 @@ const fairCalendarSections = useMemo(() => displaySections
       >
         Edit
       </button>
-      <button className="action-delete" aria-label="Delete section"
+      <button className="action-delete action-icon-small" aria-label="Delete section"
+        title="Delete section"
         type="button"
         onClick={() => handleDeleteSection(section.id)}
         disabled={saving}
         style={getButtonStyle('danger', saving)}
-      >
-        <span>Section</span>
-      </button>
+      />
     </>
   ) : null}
 </div>
