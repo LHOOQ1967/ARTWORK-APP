@@ -427,7 +427,7 @@ describe('Art Market section auction fields', () => {
     expect(container.textContent).toMatch(/Online · .*10:00 – .*18:30 \(heure locale\)/)
   })
 
-  it('sorts sales closest to today first, using the end date of online sales', async () => {
+  it('sorts sales chronologically, finished first, using the end date of online sales', async () => {
     const dated = (id: string, label: string, fields: Record<string, unknown>) => ({
       ...item(id, 'auction', label), auction_datetime: null, ...fields,
     })
@@ -440,7 +440,7 @@ describe('Art Market section auction fields', () => {
     ]
     await renderPage()
     await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
-    const order = ['Online sale', 'Far sale', 'Recent sale', 'Old sale', 'Undated sale']
+    const order = ['Old sale', 'Recent sale', 'Online sale', 'Far sale', 'Undated sale']
     const text = container.textContent!
     const positions = order.map((label) => text.indexOf(label))
     expect(positions.every((position) => position >= 0)).toBe(true)

@@ -448,19 +448,15 @@ function sortItems(
     }
 
     if (mode === 'auction_datetime_asc' && sectionCategory === 'Ventes aux enchères') {
-      // Closest to today first: upcoming sales (soonest first), then past sales (most recent first).
+      // Chronological: finished sales first, then upcoming ones, soonest first; undated last.
       // Online sales are ranked by their end date.
-      const today = getLocalDateKey(new Date());
       const aValue = getAuctionSortValue(a);
       const bValue = getAuctionSortValue(b);
-      const aPast = aValue !== null && aValue.slice(0, 10) < today;
-      const bPast = bValue !== null && bValue.slice(0, 10) < today;
 
       if (aValue === null && bValue !== null) return 1;
       if (aValue !== null && bValue === null) return -1;
-      if (aValue !== null && bValue !== null) {
-        if (aPast !== bPast) return aPast ? 1 : -1;
-        if (aValue !== bValue) return aPast ? (aValue < bValue ? 1 : -1) : (aValue < bValue ? -1 : 1);
+      if (aValue !== null && bValue !== null && aValue !== bValue) {
+        return aValue < bValue ? -1 : 1;
       }
       // en cas d'égalité sur la date de vente, on met les plus récents d'abord
       if (a.created_at > b.created_at) return -1;
