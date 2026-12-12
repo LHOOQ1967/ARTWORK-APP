@@ -108,19 +108,22 @@ function PackingDimensions({
 }
 
 function HeirConditionReport({ transport }: Readonly<{ transport: Transport }>) {
-  const required = transport.artwork?.rapport_heritier
+  const label = 'Condition Report Héritier'
   const url = transport.heir_condition_report_url
+  const required = url ? true : transport.artwork?.rapport_heritier ?? null
+  const state = required === null ? 'Unknown' : required ? 'Yes' : 'No'
   return (
-    <p className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
-      Heir condition report:
+    <label className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
+      <ShipmentCheckbox label={label} value={required} disabled
+        symbol={required === null ? '?' : required ? undefined : 'x'}
+        title={`${label}: ${state}. Taken from the artwork sheet.`}
+        onChange={() => undefined} />
       {url ? (
         <a className="text-[#007a5e] underline" href={url} target="_blank" rel="noopener noreferrer">
-          Open
+          {label}
         </a>
-      ) : (
-        <span>{required === true ? 'Yes' : required === false ? 'No' : 'Unknown'}</span>
-      )}
-    </p>
+      ) : label}
+    </label>
   )
 }
 

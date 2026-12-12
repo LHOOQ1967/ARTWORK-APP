@@ -93,9 +93,12 @@ describe('transport final invoice upload UI', () => {
     const cards = Array.from(container.querySelectorAll('section.rounded'))
     const rows = cards.map(card => card.querySelector('input[aria-label="Crate"]')!
       .closest('label')!.parentElement!.parentElement!)
-    expect(rows[0].textContent).toContain('Heir condition report:Open')
+    const checkbox = (row: Element) => row.querySelector<HTMLInputElement>('input[aria-label="Condition Report Héritier"]')!
+    expect(rows[0].textContent).toContain('Condition Report Héritier')
+    expect(checkbox(rows[0]).checked).toBe(true)
     expect(rows[0].querySelector('a')?.getAttribute('href')).toBe(reportUrl)
-    expect(rows[1].textContent).toContain('Heir condition report:No')
+    expect(checkbox(rows[1]).checked).toBe(false)
+    expect(checkbox(rows[1]).getAttribute('aria-checked')).toBe('false')
     expect(rows[1].querySelector('a')).toBeNull()
   })
 
