@@ -720,7 +720,8 @@ const styles: Record<string, CSSProperties> = {
   itemLinkActive: {
     color: '#0f172a',
     textDecoration: 'underline',
-    textDecorationColor: '#cbd5e1',
+    textDecorationColor: '#0f172a',
+    textDecorationThickness: '1.5px',
     textUnderlineOffset: '3px',
     fontFamily: 'inherit',
     fontSize: '15px',
