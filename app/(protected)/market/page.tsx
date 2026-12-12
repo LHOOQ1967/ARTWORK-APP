@@ -70,6 +70,8 @@ type MarketSectionItemView = {
   auction_type: AuctionType | null;
   online_start_date: string | null;
   online_end_date: string | null;
+  online_start_time: string | null;
+  online_end_time: string | null;
   catalogue_status: CatalogueStatus | null;
   paddle_places: PaddlePlacesStatus | null;
   document_id: string | null;
@@ -120,6 +122,8 @@ type EditState = {
   auctionType: AuctionType;
   onlineStartDate: string;
   onlineEndDate: string;
+  onlineStartTime: string;
+  onlineEndTime: string;
   auctionDate: string;
   auctionTime: string;
   lotInfo: string;
@@ -154,21 +158,30 @@ const EMPTY_AUCTION_TYPE_FIELDS = {
   auctionType: 'Live' as AuctionType,
   onlineStartDate: '',
   onlineEndDate: '',
+  onlineStartTime: '',
+  onlineEndTime: '',
 };
 
-// Online sales run between two dates; live sales keep the date and time fields.
-function validateOnlineDates(start: string, end: string) {
-  if (!start || !end) return 'Enter the start and end dates of the online auction.';
-  if (end < start) return 'The online auction end date must not be before its start date.';
+// Online sales run between two local date-times; live sales keep the date and time fields.
+type OnlineWindow = Pick<EditState, 'onlineStartDate' | 'onlineEndDate' | 'onlineStartTime' | 'onlineEndTime'>;
+
+function validateOnlineDates(form: OnlineWindow) {
+  if (!form.onlineStartDate || !form.onlineEndDate) return 'Enter the start and end dates of the online auction.';
+  if (!form.onlineStartTime || !form.onlineEndTime) return 'Enter the start and end times of the online auction.';
+  if (`${form.onlineEndDate}T${form.onlineEndTime}` < `${form.onlineStartDate}T${form.onlineStartTime}`) {
+    return 'The online auction end must not be before its start.';
+  }
   return null;
 }
 
-function auctionTypeColumns(form: Pick<EditState, 'auctionType' | 'onlineStartDate' | 'onlineEndDate'>) {
+function auctionTypeColumns(form: Pick<EditState, 'auctionType'> & OnlineWindow) {
   const online = form.auctionType === 'Online';
   return {
     auction_type: form.auctionType,
     online_start_date: online ? form.onlineStartDate || null : null,
     online_end_date: online ? form.onlineEndDate || null : null,
+    online_start_time: online ? form.onlineStartTime || null : null,
+    online_end_time: online ? form.onlineEndTime || null : null,
   };
 }
 
@@ -243,9 +256,17 @@ function formatAuctionDateTimeLocal(dateTime?: string | null) {
   return `${dateLabel}, ${auctionTime} (heure locale)`;
 }
 
-function formatOnlineRange(start?: string | null, end?: string | null) {
-  if (start && end) return `${formatDisplayDate(start)} – ${formatDisplayDate(end)}`;
-  return formatDisplayDate(start || end || '');
+function formatOnlinePoint(date?: string | null, time?: string | null) {
+  if (!date) return '';
+  const label = formatDisplayDate(date);
+  return time ? `${label}, ${time.slice(0, 5)}` : label;
+}
+
+function formatOnlineRange(item: MarketSectionItemView) {
+  const start = formatOnlinePoint(item.online_start_date, item.online_start_time);
+  const end = formatOnlinePoint(item.online_end_date, item.online_end_time);
+  const range = start && end ? `${start} – ${end}` : start || end;
+  return range && (item.online_start_time || item.online_end_time) ? `${range} (heure locale)` : range;
 }
 
 function buildAuctionDateTime(date?: string, time?: string) {
@@ -408,7 +429,9 @@ async function fetchMarketData(): Promise<MarketDataResult> {
 
 
 function getAuctionSortValue(item: MarketSectionItemView) {
-  if (item.auction_type === 'Online' && item.online_end_date) return `${item.online_end_date}T23:59:59`;
+  if (item.auction_type === 'Online' && item.online_end_date) {
+    return `${item.online_end_date}T${item.online_end_time?.slice(0, 5) ?? '23:59'}:59`;
+  }
   return item.auction_datetime ?? null;
 }
 
@@ -474,6 +497,8 @@ function makeEditState(item: MarketSectionItemView): EditState {
     auctionType: item.auction_type ?? 'Live',
     onlineStartDate: item.online_start_date ?? '',
     onlineEndDate: item.online_end_date ?? '',
+    onlineStartTime: item.online_start_time?.slice(0, 5) ?? '',
+    onlineEndTime: item.online_end_time?.slice(0, 5) ?? '',
     auctionDate,
     auctionTime,
     lotInfo: item.lot_info ?? '',
@@ -1011,6 +1036,8 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
     auctionType: 'Live',
     onlineStartDate: '',
     onlineEndDate: '',
+    onlineStartTime: '',
+    onlineEndTime: '',
     auctionDate: '',
     auctionTime: '',
     lotInfo: '',
@@ -1157,7 +1184,7 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
       hasText(
         itemForm.label, itemForm.url, itemForm.notes, itemForm.auctionHouse, itemForm.auctionCity,
         itemForm.auctionDate, itemForm.auctionTime, itemForm.lotInfo, itemForm.catalogueStatus,
-        itemForm.onlineStartDate, itemForm.onlineEndDate
+        itemForm.onlineStartDate, itemForm.onlineEndDate, itemForm.onlineStartTime, itemForm.onlineEndTime
       )
     ) {
       draft.itemForm = itemForm;
@@ -1316,7 +1343,7 @@ const fairCalendarSections = useMemo(() => displaySections
 
     const isAuctionItem = sections.find((section) => section.id === item.section_id)?.category === 'Ventes aux enchères';
     const isOnline = isAuctionItem && editState.auctionType === 'Online';
-    const onlineError = isOnline ? validateOnlineDates(editState.onlineStartDate, editState.onlineEndDate) : null;
+    const onlineError = isOnline ? validateOnlineDates(editState) : null;
     if (onlineError) {
       setErrorMessage(onlineError);
       setSaving(false);
@@ -1697,7 +1724,7 @@ const fairCalendarSections = useMemo(() => displaySections
     }
 
     if (isOnlineItem) {
-      const onlineError = validateOnlineDates(itemForm.onlineStartDate, itemForm.onlineEndDate);
+      const onlineError = validateOnlineDates(itemForm);
       if (onlineError) {
         setErrorMessage(onlineError);
         setSaving(false);
@@ -1774,6 +1801,8 @@ const fairCalendarSections = useMemo(() => displaySections
         auctionType: 'Live',
         onlineStartDate: '',
         onlineEndDate: '',
+        onlineStartTime: '',
+        onlineEndTime: '',
         auctionDate: '',
         auctionTime: '',
         lotInfo: '',
@@ -1896,6 +1925,8 @@ const fairCalendarSections = useMemo(() => displaySections
       auctionType: 'Live',
       onlineStartDate: '',
       onlineEndDate: '',
+      onlineStartTime: '',
+      onlineEndTime: '',
       auctionDate: '',
       auctionTime: '',
       lotInfo: '',
@@ -2778,7 +2809,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                 )}
                                 {saleTimes.length === 0 && section.category === 'Ventes aux enchères' && item.auction_type === 'Online' ? (
                                   <span style={styles.itemMetaText}>
-                                    Online · {formatOnlineRange(item.online_start_date, item.online_end_date)}
+                                    Online · {formatOnlineRange(item)}
                                   </span>
                                 ) : null}
                                 {saleTimes.map((saleTime) => {
@@ -3162,6 +3193,20 @@ const fairCalendarSections = useMemo(() => displaySections
                                     />
                                   </div>
                                   <div>
+                                    <label htmlFor={`item-online-start-time-${item.id}`} style={styles.label}>Start time (local)</label>
+                                    <input
+                                      id={`item-online-start-time-${item.id}`}
+                                      type="time"
+                                      value={editState.onlineStartTime}
+                                      onChange={(e) =>
+                                        setEditState((prev) =>
+                                          prev ? { ...prev, onlineStartTime: e.target.value } : prev
+                                        )
+                                      }
+                                      style={styles.input}
+                                    />
+                                  </div>
+                                  <div>
                                     <label htmlFor={`item-online-end-${item.id}`} style={styles.label}>End date</label>
                                     <input
                                       id={`item-online-end-${item.id}`}
@@ -3171,6 +3216,20 @@ const fairCalendarSections = useMemo(() => displaySections
                                       onChange={(e) =>
                                         setEditState((prev) =>
                                           prev ? { ...prev, onlineEndDate: e.target.value } : prev
+                                        )
+                                      }
+                                      style={styles.input}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label htmlFor={`item-online-end-time-${item.id}`} style={styles.label}>End time (local)</label>
+                                    <input
+                                      id={`item-online-end-time-${item.id}`}
+                                      type="time"
+                                      value={editState.onlineEndTime}
+                                      onChange={(e) =>
+                                        setEditState((prev) =>
+                                          prev ? { ...prev, onlineEndTime: e.target.value } : prev
                                         )
                                       }
                                       style={styles.input}
@@ -3673,6 +3732,18 @@ const fairCalendarSections = useMemo(() => displaySections
                         />
                       </div>
                       <div>
+                        <label htmlFor="item-online-start-time" style={styles.label}>Start time (local)</label>
+                        <input
+                          id="item-online-start-time"
+                          type="time"
+                          value={itemForm.onlineStartTime}
+                          onChange={(e) =>
+                            setItemForm((prev) => ({ ...prev, onlineStartTime: e.target.value }))
+                          }
+                          style={styles.input}
+                        />
+                      </div>
+                      <div>
                         <label htmlFor="item-online-end" style={styles.label}>End date</label>
                         <input
                           id="item-online-end"
@@ -3681,6 +3752,18 @@ const fairCalendarSections = useMemo(() => displaySections
                           min={itemForm.onlineStartDate || undefined}
                           onChange={(e) =>
                             setItemForm((prev) => ({ ...prev, onlineEndDate: e.target.value }))
+                          }
+                          style={styles.input}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="item-online-end-time" style={styles.label}>End time (local)</label>
+                        <input
+                          id="item-online-end-time"
+                          type="time"
+                          value={itemForm.onlineEndTime}
+                          onChange={(e) =>
+                            setItemForm((prev) => ({ ...prev, onlineEndTime: e.target.value }))
                           }
                           style={styles.input}
                         />

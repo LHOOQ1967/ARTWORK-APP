@@ -376,7 +376,11 @@ describe('Art Market section auction fields', () => {
     await setInputValue(container.querySelector<HTMLInputElement>('#item-online-start')!, '2099-12-05')
     await setInputValue(container.querySelector<HTMLInputElement>('#item-online-end')!, '2099-12-01')
     await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
-    expect(container.textContent).toContain('end date must not be before')
+    expect(container.textContent).toContain('Enter the start and end times of the online auction.')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-start-time')!, '10:00')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-end-time')!, '18:30')
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(container.textContent).toContain('end must not be before its start')
     expect(mocks.writes).toHaveLength(0)
     await setInputValue(container.querySelector<HTMLInputElement>('#item-online-end')!, '2099-12-12')
     await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
@@ -384,6 +388,8 @@ describe('Art Market section auction fields', () => {
       auction_type: 'Online',
       online_start_date: '2099-12-05',
       online_end_date: '2099-12-12',
+      online_start_time: '10:00',
+      online_end_time: '18:30',
       auction_datetime: null,
     })
   })
@@ -395,10 +401,12 @@ describe('Art Market section auction fields', () => {
       auction_type: 'Online',
       online_start_date: '2099-12-05',
       online_end_date: '2099-12-12',
+      online_start_time: '10:00:00',
+      online_end_time: '18:30:00',
     }]
     await renderPage()
     await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
-    expect(container.textContent).toContain('Online ·')
+    expect(container.textContent).toMatch(/Online · .*10:00 – .*18:30 \(heure locale\)/)
   })
 
   it('sorts sales closest to today first, using the end date of online sales', async () => {
