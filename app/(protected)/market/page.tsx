@@ -571,8 +571,11 @@ const styles: Record<string, CSSProperties> = {
   },
   compactButton: {
     boxSizing: 'border-box',
+    width: '24px',
     height: '24px',
-    padding: '0 8px',
+    minWidth: 0,
+    minHeight: 0,
+    padding: 0,
     fontSize: '14px',
     lineHeight: 1,
     borderRadius: '5px',
@@ -582,7 +585,8 @@ const styles: Record<string, CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     height: '24px',
-    padding: '0 10px',
+    minHeight: 0,
+    padding: '0 8px',
     lineHeight: 1,
   },
   compactSelect: {
