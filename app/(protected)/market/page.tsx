@@ -484,7 +484,7 @@ const styles: Record<string, CSSProperties> = {
 
   cardHeader: {
     borderBottom: '1px solid #e2e8f0',
-    padding: '20px 22px 16px',
+    padding: '12px 18px 10px',
     background: '#fbfcfb',
   },
   cardTitle: {
@@ -634,9 +634,9 @@ const styles: Record<string, CSSProperties> = {
     fontWeight: 400,
   },
   metaRow: {
-    display: 'flex',
+    display: 'inline-flex',
     flexWrap: 'wrap',
-    gap: '16px',
+    gap: '12px',
     color: '#334155',
     fontSize: '12.8px',
     fontWeight: 500,
@@ -660,12 +660,12 @@ const styles: Record<string, CSSProperties> = {
   itemList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '12px',
+    gap: '6px',
   },
   itemCard: {
     border: '1px solid #9db5a7',
-    borderRadius: '10px',
-    padding: '8px',
+    borderRadius: '8px',
+    padding: '4px 8px',
     background: '#e9f3ec',
     display: 'flex',
     justifyContent: 'space-between',
@@ -678,39 +678,37 @@ const styles: Record<string, CSSProperties> = {
     minWidth: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: '4px',
+    gap: 0,
   },
   itemHeaderRow: {
     display: 'flex',
     alignItems: 'center',
-    gap: '8px',
+    gap: '6px',
     flexWrap: 'wrap',
   },
   itemLinkActive: {
     color: '#0f172a',
     textDecoration: 'underline',
     textDecorationColor: '#cbd5e1',
-    textUnderlineOffset: '4px',
+    textUnderlineOffset: '3px',
     fontFamily: 'inherit',
-    fontSize: '18px',
-    // 700 maps to the real Akzidenz-Grotesk BQ Bold face (no synthetic bold).
-    fontWeight: 700,
-    lineHeight: 1.6,
+    fontSize: '15px',
+    fontWeight: 400,
+    lineHeight: 1.4,
   },
   itemLinkInactive: {
     color: '#0f172a',
     fontFamily: 'inherit',
-    fontSize: '18px',
-    // 700 maps to the real Akzidenz-Grotesk BQ Bold face (no synthetic bold).
-    fontWeight: 700,
-    lineHeight: 1.6,
+    fontSize: '15px',
+    fontWeight: 400,
+    lineHeight: 1.4,
   },
   itemMetaText: {
     color: '#000000',
     fontFamily: 'inherit',
-    fontSize: '18px',
-    fontWeight: 500,
-    lineHeight: 1.6,
+    fontSize: '14px',
+    fontWeight: 400,
+    lineHeight: 1.4,
   },
   outlookButton: {
     display: 'inline-flex',
@@ -730,9 +728,9 @@ const styles: Record<string, CSSProperties> = {
     margin: 0,
     color: '#334155',
     fontFamily: 'inherit',
-    fontSize: '16px',
+    fontSize: '13px',
     fontWeight: 400,
-    lineHeight: 1.6,
+    lineHeight: 1.4,
   },
   rightActions: {
     display: 'flex',
@@ -2308,23 +2306,25 @@ const fairCalendarSections = useMemo(() => displaySections
                     {isExpanded ? '−' : '+'}
                   </button>
 
-                  <h2 style={styles.sectionTitleText}>{section.title}</h2>
-                  {section.website_url ? (
-                    <a
-                      href={websiteHref(section.website_url)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ color: '#007a5e', textDecoration: 'underline', whiteSpace: 'nowrap' }}
-                    >
-                      Website
-                    </a>
-                  ) : null}
-                </div>
-
-                <div style={{ ...styles.metaRow, marginTop: '8px', paddingLeft: '28px' }}>
-                  <span>{formatDateRange(section.start_date, section.end_date)}</span>
-                  <span>
-                    📁 {section.items.length} ressource{section.items.length > 1 ? 's' : ''}
+                  <h2 style={styles.sectionTitleText}>
+                    {section.website_url ? (
+                      <a
+                        href={websiteHref(section.website_url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#007a5e', textDecoration: 'underline' }}
+                      >
+                        {section.title}
+                      </a>
+                    ) : (
+                      section.title
+                    )}
+                  </h2>
+                  <span style={styles.metaRow}>
+                    <span>{formatDateRange(section.start_date, section.end_date)}</span>
+                    <span>
+                      📁 {section.items.length} ressource{section.items.length > 1 ? 's' : ''}
+                    </span>
                   </span>
                 </div>
 
@@ -2547,7 +2547,7 @@ const fairCalendarSections = useMemo(() => displaySections
           ) : null}
 
           {isExpanded ? (
-            <div style={styles.cardBody}>
+            <div style={{ ...styles.cardBody, padding: '8px 14px 10px' }}>
               {section.items.length === 0 ? (
                 <div style={styles.emptyBox}>No resources in this section.</div>
               ) : (
@@ -2582,7 +2582,7 @@ const fairCalendarSections = useMemo(() => displaySections
                             <div style={styles.itemContent}>
                               <div style={styles.itemHeaderRow}>
                                 {section.category === 'Ventes aux enchères' && item.auction_house ? (
-                                  <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house), fontWeight: 700 }}>
+                                  <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house) }}>
                                     {item.auction_house}
                                   </span>
                                 ) : null}
@@ -2649,7 +2649,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     );
                                   })}
                                   {section.category !== 'Ventes aux enchères' && item.auction_house ? (
-                                    <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house), fontWeight: 700 }}>
+                                    <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house) }}>
                                       {item.auction_house}
                                     </span>
                                   ) : null}
@@ -2677,7 +2677,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     ✏️
                                   </button>
 
-                                  <button className="action-delete action-icon-only" aria-label="Delete item"
+                                  <button className="action-delete action-icon-small" aria-label="Delete item"
                                     type="button"
                                     onClick={() => handleDeleteItem(item.id)}
                                     disabled={saving}
@@ -2700,12 +2700,12 @@ const fairCalendarSections = useMemo(() => displaySections
                                             href={`/api/market/auction-files/${file.id}`}
                                             target="_blank"
                                             rel="noreferrer"
-                                            style={{ ...styles.itemLinkActive, fontSize: '16.2px', fontWeight: 400 }}
+                                            style={{ ...styles.itemLinkActive, fontSize: '14px', fontWeight: 400 }}
                                           >
                                             {label}
                                           </a>
                                           {canEdit ? (
-                                            <button className="action-delete action-icon-only"
+                                            <button className="action-delete action-icon-small"
                                               type="button"
                                               disabled={saving}
                                               onClick={() => void deleteAuctionFile(file)}
