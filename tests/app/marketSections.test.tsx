@@ -192,6 +192,24 @@ describe('Art Market section auction fields', () => {
     expect(sectionTitles()).not.toContain('Past section')
   })
 
+  it('orders calendar sections by their nearest upcoming sale', async () => {
+    mocks.sections = [
+      section('early-section', 'Early section', 'Ventes aux enchères', '2099-01-01'),
+      section('late-section', 'Late section', 'Ventes aux enchères', '2099-02-01'),
+    ]
+    mocks.items = [
+      { ...item('later-sale', 'early-section', 'Later sale'), auction_datetime: '2099-12-20T10:00:00' },
+      { ...item('sooner-sale', 'late-section', 'Sooner sale'), auction_datetime: '2099-12-05T10:00:00' },
+    ]
+    await renderPage()
+    await act(async () => [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Auction calendar')!.click())
+    const text = container.querySelector('table[aria-label="Auction calendar"]')!.textContent!
+    expect(text.indexOf('Sooner sale')).toBeGreaterThan(-1)
+    expect(text.indexOf('Sooner sale')).toBeLessThan(text.indexOf('Later sale'))
+    expect(text.indexOf('Late section')).toBeLessThan(text.indexOf('Early section'))
+  })
+
   it('shows one calendar row per sale time with its lot/page note', async () => {
     mocks.items = [
       { ...item('auction-item', 'auction', 'Auction lot'), lot_info: 'Lot 25, p. 48' },

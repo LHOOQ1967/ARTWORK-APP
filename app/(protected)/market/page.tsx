@@ -1273,7 +1273,12 @@ const calendarSections = useMemo(() => displaySections
 
     return { ...section, entries };
   })
-  .filter((section) => section.entries.length > 0), [displaySections, todayDate]);
+  .filter((section) => section.entries.length > 0)
+  // Sections are listed by their nearest upcoming sale, not by the section date.
+  .sort((a, b) =>
+    a.entries[0].datetime.localeCompare(b.entries[0].datetime) ||
+    a.title.localeCompare(b.title, 'en', { sensitivity: 'base' })
+  ), [displaySections, todayDate]);
 
 const calendarEntryCount = calendarSections.reduce(
   (count, section) => count + section.entries.length,
