@@ -3,7 +3,62 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-11
+## Latest deployment: 2026-12-12 (Node 24 and Next.js 16.4.6)
+
+- Deployed source: `origin/main` at `b339b66` plus commit `613b5ff`
+  (`package.json` and `package-lock.json` only: Next.js and
+  `eslint-config-next` 16.4.6). Source archive
+  `artmuse-node24-613b5ff.tar`, 706 files, SHA256
+  `0228C1E61B7FD3F6B96842728926BB33489842F7E2B3CCFD20FED430866D19CC`,
+  matching locally and on the server. It excludes environment files,
+  dependencies and build output. Pre-release checks under Node 24.14.1:
+  TypeScript passed, ESLint 0 errors / 139 warnings, 118 test files / 1204
+  tests passed. No database migration was required.
+- Active Manager path: `/artmuse-staging-20261212-hpqfir`.
+  Active SSH path: `/srv/customer/artmuse-staging-20261212-hpqfir`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261211-syMzsv` (its `node_modules` was restored from the
+  backup, see the incident below). `/artmuse-staging-20261208-P6FFYL` is also
+  still available.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261212-cxGr6R/active-release.tar`, SHA256
+  `19729f847799f0cc5ce85cd1ef01450f31fb15b584f4f603ee9b412700a6cdc3`.
+  Server, private local copy and company share copy matched. The share keeps
+  the 2026-12-11 and 2026-12-12 backups; older ones were removed.
+- Builder: `npm ci --include=dev` and `npm run build:prod` in the isolated
+  release reported `STAGING_INSTALL_OK` and `STAGING_BUILD_OK`; automatic
+  reinstallation was **No**, the wrapper ended with `exit 1`. BUILD_ID is
+  `8ij3wUr9JwixR3NtnVbEY`, Next.js 16.4.6, with `sharp` and `puppeteer-core`
+  installed. The production `.env.production` was copied (mode `600`) before
+  the build because `NEXT_PUBLIC_*` values are frozen at build time.
+- Switch: build command restored to `true`, execution path changed, one
+  restart through the Manager. Node 24.22.3, `node server.js`, port 3000.
+  `/`, `/login` and `www` returned 200 with `x-powered-by: Next.js`, static
+  assets returned 200 and the served HTML carried the new BUILD_ID.
+- The operator accepted the risk of not testing signed-in pages before the
+  release and confirmed a single combined delivery (Node 24 and Next.js 16.4.6).
+  At the operator's explicit request, the shared Updates page was left
+  unchanged, as an exception to the release-notes checklist. Signed-in checks
+  (sign-in, lists, factsheets, images, Excel, ZIP, PDF, thumbnails, valuation
+  history) and a 24-48 hour log watch remain to be confirmed by the operator.
+- **Incident (about 19 minutes, 17:28 to about 17:47 local time):** changing
+  the Node version in Manager > Advanced > Node.js while the active release was
+  selected made the Manager delete `node_modules` of the **active** release,
+  announce a rebuild and put the site in maintenance. With the build command
+  at `true` nothing was reinstalled and the app stopped with
+  `Cannot find module 'next'`. Recovery: extract only `node_modules` from the
+  backup tar (537 entries). Lesson: before changing the Node version, have a
+  verified backup, expect an interruption, and be ready to restore
+  `node_modules`. Do not cancel-and-retry blindly; the dialog lists the
+  destructive effects.
+- Keep the previous release and backup until the monitoring period ends.
+  Supabase "Automatically expose new tables" on production is a separate
+  change, not part of this deployment.
+
+This directory is active production. Never reinstall dependencies or rebuild
+there. Preserve the previous release and backup for rollback.
+
+## Previous deployment: 2026-12-11
 
 - Deployed source: `main` at `a8be966` with valuation comparison changes
   from `15561c6`; Node 20 and Next.js 16.2.3 remain in use. The deployed
@@ -547,6 +602,11 @@ dependencies or rebuild in the active directory listed above.
   (two most recent releases only) so it is covered by the off-site backup.
 - Keep Node upgrades, SSL/DNS changes and Supabase migrations separate.
   File rollback does not reverse database migrations.
+- Changing the Node version in Manager > Advanced > Node.js deletes
+  `node_modules` in the **active** release, may rebuild it and puts the site
+  in maintenance. Take a verified backup first and plan for an interruption;
+  if the app reports `Cannot find module 'next'`, restore only `node_modules`
+  from the backup tar.
 - Use the Node.js SFTP connection shown in the Manager, not the Apache/PHP
   connection. Verify the SSH host key through a trusted source.
 - Do not use `rollback-prod.ps1` for this workflow: it targets the old fixed
