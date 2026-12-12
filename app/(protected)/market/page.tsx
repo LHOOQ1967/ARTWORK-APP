@@ -1928,13 +1928,13 @@ const fairCalendarSections = useMemo(() => displaySections
           </div>
 
           <div style={styles.pillRow}>
-            <span className="market-page-count">
-              {viewMode === 'calendar'
-                ? `${calendarSaleCount} sales`
-                : viewMode === 'fairs'
-                  ? `${fairCalendarSections.length} fairs`
-                  : `${displaySections.length} sections`}
-            </span>
+            {viewMode === 'sections' ? null : (
+              <span className="market-page-count">
+                {viewMode === 'calendar'
+                  ? `${calendarSaleCount} sales`
+                  : `${fairCalendarSections.length} fairs`}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setViewMode('sections')}
@@ -2761,6 +2761,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                               <label
                                                 style={{
                                                   ...getButtonStyle('secondary', saving),
+                                                  ...styles.compactButton,
                                                   cursor: saving ? 'not-allowed' : 'pointer',
                                                 }}
                                                 title={`Upload ${label}`}
