@@ -13,7 +13,7 @@ type DashboardLink = {
 }
 
 const proposals: DashboardLink[] = [
-  { href: '/artworks/active', title: 'Active proposals', subtitle: 'Sorted by priority' },
+  { href: '/artworks/active', title: 'Active proposals', subtitle: 'Grouped by market type' },
   { href: '/artworks', title: 'All proposals', subtitle: 'Browse every proposal' },
   { href: '/artworks/updated', title: 'Recently updated', subtitle: 'Latest changes first' },
   { href: '/artworks/archived', title: 'Archives', subtitle: 'Past and declined proposals' },

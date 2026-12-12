@@ -95,7 +95,7 @@ describe('server-paginated artwork index', () => {
     await render({ forcedStatus: 'Active' })
     expect(mocks.rpc).toHaveBeenCalledTimes(1)
     expect(mocks.rpc).toHaveBeenCalledWith('artwork_list_page', expect.objectContaining({
-      p_filters: { status: 'Active', proposalSort: 'priority,status' }, p_offset: 0, p_group: null,
+      p_filters: { status: 'Active' }, p_offset: 0, p_group: null,
     }))
     expect(container.querySelectorAll('tbody tr')).toHaveLength(20)
     expect(container.textContent).toContain('45 proposals')
@@ -121,11 +121,11 @@ describe('server-paginated artwork index', () => {
     expect(container.querySelector('[aria-label="Proposed by"]')).toBeNull()
   })
 
-  it('shows the active proposal subgroup headings and section count', async () => {
+  it('shows the active proposal section count without subgroup headings by default', async () => {
     await render({ forcedStatus: 'Active' })
     const section = container.querySelector<HTMLAnchorElement>('h2 a')!
     expect(new URL(section.href).searchParams.get('category')).toBe('market')
-    expect(container.querySelector('h3')?.textContent).toBe('Private market — High — Viewed (45)')
+    expect(container.querySelector('h3')).toBeNull()
   })
   it('loads only the next 20 rows of the selected group and then the final five', async () => {
     await render()
@@ -185,65 +185,62 @@ describe('server-paginated artwork index', () => {
     expect(container.querySelector<HTMLInputElement>('.artwork-index-market-filter input[type="checkbox"]')!.checked).toBe(false)
   })
 
-  it('restores active proposal subgroups and applies cumulative status/priority sorts', async () => {
+  it('starts without status/priority sorting and applies cumulative sorts when selected', async () => {
     await render({ forcedStatus: 'Active' })
-    expect(container.querySelector('h3')?.textContent).toBe('Private market — High — Viewed (45)')
+    expect(container.querySelector('h3')).toBeNull()
     const [statusCheckbox, priorityCheckbox] = container.querySelectorAll<HTMLInputElement>(
       '.artwork-index-order-checkbox input')
     expect([statusCheckbox, priorityCheckbox]).toHaveLength(2)
-    expect(statusCheckbox.checked).toBe(true)
-    expect(priorityCheckbox.checked).toBe(true)
+    expect(statusCheckbox.checked).toBe(false)
+    expect(priorityCheckbox.checked).toBe(false)
     expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
-      p_filters: { status: 'Active', proposalSort: 'priority,status' },
+      p_filters: { status: 'Active' },
       p_tables: {},
     }))
 
     await act(async () => container.querySelector<HTMLElement>('[title="Sort by title"]')!.click())
     await settle()
     expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
-      p_tables: { 'market-priority-high-status-viewed': { sortKey: 'title', sortDirection: 'asc' } },
+      p_tables: { market: { sortKey: 'title', sortDirection: 'asc' } },
     }))
     const factsheets = new URL(container.querySelector<HTMLAnchorElement>('h2 a')!.href)
-    expect(factsheets.searchParams.get('proposalSort')).toBe('priority,status')
+    expect(factsheets.searchParams.has('proposalSort')).toBe(false)
     expect(JSON.parse(factsheets.searchParams.get('tables')!)).toEqual({
-      'market-priority-high-status-viewed': { sortKey: 'title', sortDirection: 'asc', showAll: false, loadedCount: 20 },
+      market: { sortKey: 'title', sortDirection: 'asc', showAll: false, loadedCount: 20 },
     })
 
     await act(async () => priorityCheckbox.click())
-    await settle()
-    expect(statusCheckbox.checked).toBe(true)
-    expect(priorityCheckbox.checked).toBe(false)
-    expect(container.querySelector('h3')?.textContent).toBe('Private market — Viewed (45)')
-    expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
-      p_filters: { status: 'Active', proposalSort: 'status' },
-      p_tables: {},
-    }))
-    expect(new URL(window.location.href).searchParams.get('proposalSort')).toBe('status')
-
-    await act(async () => priorityCheckbox.click())
-    await settle()
-    expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
-      p_filters: { status: 'Active', proposalSort: 'priority,status' },
-      p_tables: {},
-    }))
-    expect(new URL(window.location.href).searchParams.has('proposalSort')).toBe(false)
-
-    await act(async () => statusCheckbox.click())
     await settle()
     expect(container.querySelector('h3')?.textContent).toBe('Private market — High (45)')
     expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
       p_filters: { status: 'Active', proposalSort: 'priority' },
       p_tables: {},
     }))
+    expect(new URL(window.location.href).searchParams.get('proposalSort')).toBe('priority')
+
+    await act(async () => statusCheckbox.click())
+    await settle()
+    expect(container.querySelector('h3')?.textContent).toBe('Private market — High — Viewed (45)')
+    expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
+      p_filters: { status: 'Active', proposalSort: 'priority,status' },
+      p_tables: {},
+    }))
+    expect(new URL(window.location.href).searchParams.get('proposalSort')).toBe('priority,status')
 
     await act(async () => priorityCheckbox.click())
+    await settle()
+    expect(container.querySelector('h3')?.textContent).toBe('Private market — Viewed (45)')
+    expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
+      p_filters: { status: 'Active', proposalSort: 'status' },
+      p_tables: {},
+    }))
+
+    await act(async () => statusCheckbox.click())
     await settle()
     expect(statusCheckbox.checked).toBe(false)
     expect(priorityCheckbox.checked).toBe(false)
     expect(container.querySelector('h3')).toBeNull()
-    expect(new URL(window.location.href).searchParams.get('proposalSort')).toBe('none')
-    expect(new URL(container.querySelector<HTMLAnchorElement>('h2 a')!.href)
-      .searchParams.has('proposalSort')).toBe(false)
+    expect(new URL(window.location.href).searchParams.has('proposalSort')).toBe(false)
     expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
       p_filters: { status: 'Active' },
       p_tables: {},
@@ -293,7 +290,7 @@ describe('server-paginated artwork index', () => {
     expect(mocks.rpc).toHaveBeenLastCalledWith('artwork_list_page', expect.objectContaining({
       p_filters: {
         status: 'Active', marketType: 'auction', artistId: 'artist', search: 'bronze',
-        fromDate: '2026-01-01', proposalSort: 'priority,status',
+        fromDate: '2026-01-01',
       },
     }))
     expect(container.querySelector<HTMLInputElement>('#artwork-search')!.value).toBe('bronze')

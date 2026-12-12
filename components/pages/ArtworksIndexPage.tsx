@@ -76,9 +76,7 @@ function ArtworksIndexContent({
   const { selectedClientId } = useClientFilter()
   const query = useSearchParams().toString()
   const [ready, setReady] = useState(false)
-  const defaultProposalSort = forcedStatus === 'Active'
-    ? ARTWORK_PROPOSAL_SORT_PRECEDENCE.join(',') : ''
-  const navigation = useArtworkListNavigation(navigationScope, ready, query, defaultProposalSort)
+  const navigation = useArtworkListNavigation(navigationScope, ready, query)
   const { filters, tables } = navigation
   const requestFilters = artworkPageFilters(
     filters.proposalSort === 'none' ? { ...filters, proposalSort: '' } : filters,
@@ -105,7 +103,7 @@ function ArtworksIndexContent({
     if (checked) selected.add(sort)
     else selected.delete(sort)
     navigation.updateFilters({
-      proposalSort: ARTWORK_PROPOSAL_SORT_PRECEDENCE.filter(key => selected.has(key)).join(',') || 'none',
+      proposalSort: ARTWORK_PROPOSAL_SORT_PRECEDENCE.filter(key => selected.has(key)).join(','),
     })
   }
 
@@ -242,7 +240,7 @@ function ArtworksIndexContent({
         <div className="artwork-index-filter-actions">
           <button type="button" className="artwork-index-reset-button" onClick={() =>
             navigation.updateFilters({ artistId: 'all',
-              marketType: 'all', proposalSort: defaultProposalSort, search: '', fromDate: '' })
+              marketType: 'all', proposalSort: '', search: '', fromDate: '' })
           }>Reset filters</button>
         </div>
       </section>
