@@ -1375,6 +1375,20 @@ it('shows the acquisition total even when no valuation is selected', async () =>
   expect(historyTable().querySelector('tfoot tr')?.children[1].textContent).toBe('EUR 10')
 })
 
+it('loads lazy thumbnails on screen and keeps full-size images in print', async () => {
+  const imageUrl = 'https://db.test/storage/v1/object/public/artwork-images/work/photo.jpg'
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+    artworks: [{ ...artworks[0], image_url: imageUrl }], contacts, valuations: [],
+  }))
+  await act(async () => root.render(<HistoryPage />))
+  const screenImage = historyTable().querySelector('tbody img')!
+  expect(screenImage.getAttribute('src')).toBe(`/api/artwork-images?url=${encodeURIComponent(imageUrl)}&thumbnail=1`)
+  expect(screenImage.getAttribute('loading')).toBe('lazy')
+  const printImage = container.querySelector('.valuations-history-print-page tbody img')!
+  expect(printImage.getAttribute('src')).toBe(`/api/artwork-images?url=${encodeURIComponent(imageUrl)}`)
+  expect(printImage.hasAttribute('loading')).toBe(false)
+})
+
 it('marks the acquisition total incomplete when an exchange rate is missing', async () => {
   const costArtworks = [{ ...artworks[0], cost_amount: 100, fx_rate_to_eur: null }]
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ artworks: costArtworks, contacts, valuations: [] }))
