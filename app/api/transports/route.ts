@@ -13,6 +13,7 @@ const TRANSPORT_SELECT = `
   has_crate, crate_dimensions, is_framed, framed_dimensions, group_leader_id,
   artwork:artworks!artwork_transports_artwork_id_fkey(
     id, title, year_execution, year_execution_start, date_acquisition, status, destination_contact_id, destination_address_id,
+    rapport_heritier, rapport_heritier_document_id,
     artist:artists(first_name, last_name),
     buyer:contacts!artworks_buyer_contact_id_fkey(id, company_name, first_name, last_name),
     location:contacts!artworks_location_contact_fkey(id, company_name, first_name, last_name),
@@ -89,6 +90,22 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const heirDocumentIds = [...new Set(
+    (transports.data ?? [])
+      .map((t) => (t.artwork as { rapport_heritier_document_id?: string | null } | null)?.rapport_heritier_document_id)
+      .filter((id): id is string => Boolean(id))
+  )]
+  const heirDocumentUrls: Record<string, string> = {}
+  if (heirDocumentIds.length > 0) {
+    const { data: docs } = await supabase
+      .from('documents')
+      .select('id, url')
+      .in('id', heirDocumentIds)
+    for (const doc of docs ?? []) {
+      if (doc.url) heirDocumentUrls[doc.id] = doc.url
+    }
+  }
+
   // The oldest history entry stems from the artwork proposal; show the acquisition date instead.
   const historyRows = history.data ?? []
   if (artworkId && historyRows.length > 0) {
@@ -103,10 +120,15 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
-    transports: (transports.data ?? []).map((t) => ({
-      ...t,
-      image_url: images[t.artwork_id] ?? null,
-    })),
+    transports: (transports.data ?? []).map((t) => {
+      const heirDocumentId = (t.artwork as { rapport_heritier_document_id?: string | null } | null)
+        ?.rapport_heritier_document_id
+      return {
+        ...t,
+        image_url: images[t.artwork_id] ?? null,
+        heir_condition_report_url: heirDocumentId ? heirDocumentUrls[heirDocumentId] ?? null : null,
+      }
+    }),
     history: historyRows,
     artworks: artworks.data ?? [],
     contacts: contacts.data ?? [],

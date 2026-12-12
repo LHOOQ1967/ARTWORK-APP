@@ -107,6 +107,23 @@ function PackingDimensions({
   )
 }
 
+function HeirConditionReport({ transport }: Readonly<{ transport: Transport }>) {
+  const required = transport.artwork?.rapport_heritier
+  const url = transport.heir_condition_report_url
+  return (
+    <p className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
+      Heir condition report:
+      {url ? (
+        <a className="text-[#007a5e] underline" href={url} target="_blank" rel="noopener noreferrer">
+          Open
+        </a>
+      ) : (
+        <span>{required === true ? 'Yes' : required === false ? 'No' : 'Unknown'}</span>
+      )}
+    </p>
+  )
+}
+
 async function send(url: string, method: string, body?: unknown) {
   const isForm = body instanceof FormData
   const response = await fetchWithAuth(url, {
@@ -480,6 +497,7 @@ function TransportCard({
           <PackingDimensions label="Framed artwork dimensions" state={isFramed} value={framedDimensions}
             disabled={!canEdit || saving} placeholder="e.g. 120 x 80 x 10 cm" onChange={setFramedDimensions} />
         </div>
+        <HeirConditionReport transport={transport} />
       </div>
 
       {members.filter((item) => item.id !== transport.id).map((item) => (
@@ -706,6 +724,7 @@ function GroupedArtwork({
             <PackingDimensions label="Framed artwork dimensions" state={isFramed} value={framedDimensions}
               disabled={!canEdit} placeholder="e.g. 120 x 80 x 10 cm" onChange={setFramedDimensions} />
           </div>
+          <HeirConditionReport transport={transport} />
         </div>
       </div>
       {transport.final_invoice_pdf_url && (
