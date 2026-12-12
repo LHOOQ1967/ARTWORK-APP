@@ -569,6 +569,22 @@ const styles: Record<string, CSSProperties> = {
     fontSize: '14px',
     fontWeight: 600,
   },
+  compactButton: {
+    padding: '3px 6px',
+    fontSize: '11.2px',
+    borderRadius: '6px',
+  },
+  compactSelect: {
+    width: 'auto',
+    minWidth: '65px',
+    border: '1px solid #cbd5e1',
+    background: '#ffffff',
+    borderRadius: '6px',
+    padding: '2px 4px',
+    fontSize: '12px',
+    color: '#0f172a',
+    boxSizing: 'border-box',
+  },
   buttonDanger: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -590,7 +606,7 @@ const styles: Record<string, CSSProperties> = {
   sectionList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '24px',
+    gap: '12px',
     color: 'black'
   },
   sectionHeaderRow: {
@@ -2405,7 +2421,7 @@ const fairCalendarSections = useMemo(() => displaySections
         type="button"
         onClick={() => startSectionEdit(section)}
         disabled={saving}
-        style={getButtonStyle('secondary', saving)}
+        style={{ ...getButtonStyle('secondary', saving), ...styles.compactButton }}
         aria-label={`Edit ${section.title}`}
       >
         Edit
@@ -2583,7 +2599,7 @@ const fairCalendarSections = useMemo(() => displaySections
                             <div style={styles.itemContent}>
                               <div style={styles.itemHeaderRow}>
                                 {section.category === 'Ventes aux enchères' && item.auction_house ? (
-                                  <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house) }}>
+                                  <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house), fontWeight: 700 }}>
                                     {item.auction_house}
                                   </span>
                                 ) : null}
@@ -2650,7 +2666,7 @@ const fairCalendarSections = useMemo(() => displaySections
                               {(section.category !== 'Ventes aux enchères' && (item.auction_house || item.auction_city)) || item.notes ? (
                                 <div style={styles.itemHeaderRow}>
                                   {section.category !== 'Ventes aux enchères' && item.auction_house ? (
-                                    <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house) }}>
+                                    <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house), fontWeight: 700 }}>
                                       {item.auction_house}
                                     </span>
                                   ) : null}
@@ -2672,7 +2688,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     type="button"
                                     onClick={() => startInlineEdit(item)}
                                     disabled={saving}
-                                    style={getButtonStyle('secondary', saving)}
+                                    style={{ ...getButtonStyle('secondary', saving), ...styles.compactButton }}
                                     aria-label={`Edit ${item.label}`}
                                   >
                                     ✏️
@@ -2770,11 +2786,11 @@ const fairCalendarSections = useMemo(() => displaySections
                                   );
                                 })}
                                 {canEdit ? (
-                                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' }}>
+                                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px', fontSize: '12px' }}>
                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                       <label
                                         htmlFor={`catalogue-status-${item.id}`}
-                                        style={{ ...styles.label, marginBottom: 0 }}
+                                        style={{ ...styles.label, marginBottom: 0, fontSize: '12px', fontWeight: 400 }}
                                       >
                                         Catalogue
                                       </label>
@@ -2786,9 +2802,9 @@ const fairCalendarSections = useMemo(() => displaySections
                                           void handleCatalogueStatusChange(item.id, e.target.value)
                                         }
                                         disabled={saving}
-                                        style={{ ...styles.input, width: 'auto', minWidth: '130px' }}
+                                        style={styles.compactSelect}
                                       >
-                                        <option value="">Not specified</option>
+                                        <option value="">?</option>
                                         <option value="Yes">Yes</option>
                                         <option value="No">No</option>
                                         <option value="Received">Received</option>
@@ -2798,7 +2814,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                       <label
                                         htmlFor={`paddle-places-${item.id}`}
-                                        style={{ ...styles.label, marginBottom: 0 }}
+                                        style={{ ...styles.label, marginBottom: 0, fontSize: '12px', fontWeight: 400 }}
                                       >
                                         Paddle/Places
                                       </label>
@@ -2810,9 +2826,9 @@ const fairCalendarSections = useMemo(() => displaySections
                                           void handlePaddlePlacesChange(item.id, e.target.value)
                                         }
                                         disabled={saving}
-                                        style={{ ...styles.input, width: 'auto', minWidth: '130px' }}
+                                        style={styles.compactSelect}
                                       >
-                                        <option value="">Not specified</option>
+                                        <option value="">?</option>
                                         <option value="No">No</option>
                                         <option value="Yes 1">Yes 1</option>
                                         <option value="Yes 2">Yes 2</option>
