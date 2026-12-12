@@ -721,7 +721,7 @@ const styles: Record<string, CSSProperties> = {
     color: '#0f172a',
     textDecoration: 'underline',
     textDecorationColor: '#0f172a',
-    textDecorationThickness: '1.5px',
+    textDecorationThickness: '1px',
     textUnderlineOffset: '3px',
     fontFamily: 'inherit',
     fontSize: '15px',
