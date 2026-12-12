@@ -570,17 +570,27 @@ const styles: Record<string, CSSProperties> = {
     fontWeight: 600,
   },
   compactButton: {
-    padding: '3px 6px',
-    fontSize: '11.2px',
-    borderRadius: '6px',
+    boxSizing: 'border-box',
+    height: '24px',
+    padding: '0 8px',
+    fontSize: '14px',
+    lineHeight: 1,
+    borderRadius: '5px',
+  },
+  sectionSortButton: {
+    boxSizing: 'border-box',
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: '24px',
+    padding: '0 10px',
+    lineHeight: 1,
   },
   compactSelect: {
-    width: 'auto',
-    minWidth: '65px',
+    width: '46px',
     border: '1px solid #cbd5e1',
     background: '#ffffff',
     borderRadius: '6px',
-    padding: '2px 4px',
+    padding: '2px 0 2px 2px',
     fontSize: '12px',
     color: '#0f172a',
     boxSizing: 'border-box',
@@ -612,7 +622,7 @@ const styles: Record<string, CSSProperties> = {
   sectionHeaderRow: {
     display: 'flex',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: '16px',
     flexWrap: 'wrap',
   },
@@ -2369,6 +2379,7 @@ const fairCalendarSections = useMemo(() => displaySections
         }
         style={{
           ...styles.sortButton,
+          ...styles.sectionSortButton,
           ...(getSectionSortMode(section) === 'auction_datetime_asc'
             ? styles.sortButtonActive
             : {}),
@@ -2388,6 +2399,7 @@ const fairCalendarSections = useMemo(() => displaySections
       }
       style={{
         ...styles.sortButton,
+        ...styles.sectionSortButton,
         ...(getSectionSortMode(section) === 'label_asc'
           ? styles.sortButtonActive
           : {}),
@@ -2406,6 +2418,7 @@ const fairCalendarSections = useMemo(() => displaySections
       }
       style={{
         ...styles.sortButton,
+        ...styles.sectionSortButton,
         ...(getSectionSortMode(section) === 'created_desc'
           ? styles.sortButtonActive
           : {}),
@@ -2424,7 +2437,7 @@ const fairCalendarSections = useMemo(() => displaySections
         style={{ ...getButtonStyle('secondary', saving), ...styles.compactButton }}
         aria-label={`Edit ${section.title}`}
       >
-        Edit
+        ✏️
       </button>
       <button className="action-delete action-icon-small" aria-label="Delete section"
         title="Delete section"
@@ -2591,6 +2604,26 @@ const fairCalendarSections = useMemo(() => displaySections
                     const itemLinks = section.auctionFileLinks.filter(link => link.item_id === item.id);
                     const isEditing =
                       editingItemId === item.id && editState?.id === item.id;
+                    const itemActions = (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startInlineEdit(item)}
+                          disabled={saving}
+                          style={{ ...getButtonStyle('secondary', saving), ...styles.compactButton }}
+                          aria-label={`Edit ${item.label}`}
+                        >
+                          ✏️
+                        </button>
+
+                        <button className="action-delete action-icon-small" aria-label="Delete item"
+                          type="button"
+                          onClick={() => handleDeleteItem(item.id)}
+                          disabled={saving}
+                          style={getButtonStyle('danger', saving)}
+                        ></button>
+                      </>
+                    );
 
                     return (
                       <div key={item.id} style={styles.itemCard}>
@@ -2681,30 +2714,13 @@ const fairCalendarSections = useMemo(() => displaySections
 
                             </div>
 
-                            <div style={styles.rightActions}>
-                              {canEdit ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => startInlineEdit(item)}
-                                    disabled={saving}
-                                    style={{ ...getButtonStyle('secondary', saving), ...styles.compactButton }}
-                                    aria-label={`Edit ${item.label}`}
-                                  >
-                                    ✏️
-                                  </button>
-
-                                  <button className="action-delete action-icon-small" aria-label="Delete item"
-                                    type="button"
-                                    onClick={() => handleDeleteItem(item.id)}
-                                    disabled={saving}
-                                    style={getButtonStyle('danger', saving)}
-                                  ></button>
-                                </>
-                              ) : null}
-                            </div>
+                            {section.category !== 'Ventes aux enchères' ? (
+                              <div style={{ ...styles.rightActions, alignSelf: 'flex-end' }}>
+                                {canEdit ? itemActions : null}
+                              </div>
+                            ) : null}
                             {section.category === 'Ventes aux enchères' ? (
-                              <div style={{ flex: '1 1 100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 24px', fontSize: '12px' }}>
+                              <div style={{ flex: '1 1 100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 24px', fontSize: '14px' }}>
                                 {(['catalogue', 'result'] as const).map(kind => {
                                   const link = itemLinks.find(entry => entry.kind === kind);
                                   const file = section.auctionFiles.find(entry => entry.id === link?.file_id);
@@ -2717,7 +2733,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                             href={`/api/market/auction-files/${file.id}`}
                                             target="_blank"
                                             rel="noreferrer"
-                                            style={{ ...styles.itemLinkActive, fontSize: '12px', fontWeight: 400 }}
+                                            style={{ ...styles.itemLinkActive, fontSize: '14px', fontWeight: 400 }}
                                           >
                                             {label}
                                           </a>
@@ -2786,11 +2802,11 @@ const fairCalendarSections = useMemo(() => displaySections
                                   );
                                 })}
                                 {canEdit ? (
-                                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px', fontSize: '12px' }}>
+                                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px', fontSize: '14px' }}>
                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                       <label
                                         htmlFor={`catalogue-status-${item.id}`}
-                                        style={{ ...styles.label, marginBottom: 0, fontSize: '12px', fontWeight: 400 }}
+                                        style={{ ...styles.label, marginBottom: 0, fontSize: '14px', fontWeight: 400 }}
                                       >
                                         Catalogue
                                       </label>
@@ -2814,7 +2830,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                       <label
                                         htmlFor={`paddle-places-${item.id}`}
-                                        style={{ ...styles.label, marginBottom: 0, fontSize: '12px', fontWeight: 400 }}
+                                        style={{ ...styles.label, marginBottom: 0, fontSize: '14px', fontWeight: 400 }}
                                       >
                                         Paddle/Places
                                       </label>
@@ -2834,6 +2850,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                         <option value="Yes 2">Yes 2</option>
                                       </select>
                                     </div>
+                                    <div style={styles.rightActions}>{itemActions}</div>
                                   </div>
                                 ) : null}
                               </div>
