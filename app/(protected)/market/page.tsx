@@ -631,7 +631,8 @@ const styles: Record<string, CSSProperties> = {
   sectionTitleText: {
     margin: 0,
     fontSize: '16px',
-    fontWeight: 400,
+    // 700 maps to the real Akzidenz-Grotesk BQ Bold face (no synthetic bold).
+    fontWeight: 700,
   },
   metaRow: {
     display: 'inline-flex',
@@ -660,7 +661,7 @@ const styles: Record<string, CSSProperties> = {
   itemList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '6px',
+    gap: '3px',
   },
   itemCard: {
     border: '1px solid #9db5a7',
@@ -2554,7 +2555,7 @@ const fairCalendarSections = useMemo(() => displaySections
                 <div
                   style={
                     section.category === 'Foire'
-                      ? { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }
+                      ? { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }
                       : styles.itemList
                   }
                 >
@@ -2613,11 +2614,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     {item.label}
                                   </div>
                                 )}
-                              </div>
-
-                              {item.auction_house || item.auction_city || item.auction_datetime || item.lot_info || item.sessions.length > 0 || item.notes ? (
-                                <div style={styles.itemHeaderRow}>
-                                  {saleTimes.map((saleTime) => {
+                                {saleTimes.map((saleTime) => {
                                     const outlookUrl = section.category === 'Ventes aux enchères'
                                       ? buildOutlookEventUrl({
                                           title: item.label,
@@ -2629,7 +2626,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                         })
                                       : null;
                                     return (
-                                      <span key={saleTime.id} style={{ ...styles.itemMetaText, display: 'inline-flex', alignItems: 'center', flexBasis: '100%', flexWrap: 'wrap', gap: '6px' }}>
+                                      <span key={saleTime.id} style={{ ...styles.itemMetaText, display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                                         {formatAuctionDateTimeLocal(saleTime.dateTime)}
                                         {saleTime.lotInfo ? ` — ${saleTime.lotInfo}` : ''}
                                         {outlookUrl ? (
@@ -2648,6 +2645,10 @@ const fairCalendarSections = useMemo(() => displaySections
                                       </span>
                                     );
                                   })}
+                              </div>
+
+                              {(section.category !== 'Ventes aux enchères' && (item.auction_house || item.auction_city)) || item.notes ? (
+                                <div style={styles.itemHeaderRow}>
                                   {section.category !== 'Ventes aux enchères' && item.auction_house ? (
                                     <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house) }}>
                                       {item.auction_house}
@@ -2687,7 +2688,7 @@ const fairCalendarSections = useMemo(() => displaySections
                               ) : null}
                             </div>
                             {section.category === 'Ventes aux enchères' ? (
-                              <div style={{ flex: '1 1 100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 24px' }}>
+                              <div style={{ flex: '1 1 100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 24px', fontSize: '12px' }}>
                                 {(['catalogue', 'result'] as const).map(kind => {
                                   const link = itemLinks.find(entry => entry.kind === kind);
                                   const file = section.auctionFiles.find(entry => entry.id === link?.file_id);
@@ -2700,7 +2701,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                             href={`/api/market/auction-files/${file.id}`}
                                             target="_blank"
                                             rel="noreferrer"
-                                            style={{ ...styles.itemLinkActive, fontSize: '14px', fontWeight: 400 }}
+                                            style={{ ...styles.itemLinkActive, fontSize: '12px', fontWeight: 400 }}
                                           >
                                             {label}
                                           </a>

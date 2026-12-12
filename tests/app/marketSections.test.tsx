@@ -248,7 +248,7 @@ describe('Art Market section auction fields', () => {
     await renderPage()
     await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
     const title = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Auction lot')!
-    expect([...title.parentElement!.children].map((element) => element.textContent)).toEqual(["Christie's", 'Paris:', 'Auction lot'])
+    expect([...title.parentElement!.children].map((element) => element.textContent).slice(0, 3)).toEqual(["Christie's", 'Paris:', 'Auction lot'])
     const links = [...container.querySelectorAll<HTMLAnchorElement>('a[aria-label^="Create an Outlook meeting for Auction lot at"]')]
     expect(links).toHaveLength(2)
     expect(links.map((link) => new URL(link.href).searchParams.get('startdt'))).toEqual([
@@ -256,8 +256,9 @@ describe('Art Market section auction fields', () => {
     ])
     expect(links[0].parentElement?.textContent).toContain('12:00')
     expect(links[1].parentElement?.textContent).toContain('15:30')
-    expect(links[0].parentElement?.style.flexBasis).toBe('100%')
-    expect(links[1].parentElement?.style.flexBasis).toBe('100%')
+    // Sale times share the line of the sale title.
+    expect(links[0].parentElement?.parentElement).toBe(title.parentElement)
+    expect(links[1].parentElement?.parentElement).toBe(title.parentElement)
     expect(links[0].parentElement?.textContent).toContain('Lots 1–40')
     expect(links[1].parentElement?.textContent).toContain('Lots 41–70')
     expect(links[0].parentElement?.textContent).not.toContain('Lot / page:')
@@ -270,7 +271,7 @@ describe('Art Market section auction fields', () => {
     await renderPage()
     await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
     const title = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Auction lot')!
-    expect([...title.parentElement!.children].map((element) => element.textContent)).toEqual(["Christie's", 'Auction lot'])
+    expect([...title.parentElement!.children].map((element) => element.textContent).slice(0, 2)).toEqual(["Christie's", 'Auction lot'])
   })
 
   it('moves same-day times with the sale date while preserving older different-day times', async () => {
