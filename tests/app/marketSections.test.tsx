@@ -79,7 +79,7 @@ describe('Art Market section auction fields', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     mocks.sections = [
       section('auction', 'Auction section', 'Ventes aux enchères', '2099-12-01'),
-      section('fair', 'Fair section', 'Foire', '2099-11-30'),
+      section('fair', 'Fair section', 'Foire', '2099-12-15'),
     ]
     mocks.items = [
       item('auction-item', 'auction', 'Auction lot'),
@@ -342,14 +342,19 @@ describe('Art Market section auction fields', () => {
     expect(container.textContent).not.toContain('Unsaved entries were restored')
   })
 
-  it('only offers upcoming sections when adding a resource', async () => {
-    mocks.sections.unshift(section('past-sec', 'Past section', 'Foire', '2000-01-01'))
+  it('only offers upcoming sections when adding a resource, the nearest first', async () => {
+    mocks.sections = [
+      section('far', 'Far fair', 'Foire', '2099-12-30'),
+      section('past-sec', 'Past section', 'Foire', '2000-01-01'),
+      section('auction', 'Auction section', 'Ventes aux enchères', '2099-12-01'),
+      section('fair', 'Fair section', 'Foire', '2099-11-15'),
+    ]
     await renderPage()
     const sectionSelect = [...container.querySelectorAll('select')]
       .find((select) => select.querySelector('option[value="fair"]'))!
     const values = [...sectionSelect.options].map((option) => option.value)
-    expect(values).toEqual(['', 'auction', 'fair'])
-    expect(sectionSelect.value).toBe('auction')
+    expect(values).toEqual(['', 'fair', 'auction', 'far'])
+    expect(sectionSelect.value).toBe('fair')
   })
 
   it('saves an Online auction with start and end dates and no sale time', async () => {

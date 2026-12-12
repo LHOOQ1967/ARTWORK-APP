@@ -202,6 +202,21 @@ function isPastSection(section: MarketSection, today: string) {
   return Boolean(section.end_date && section.end_date < today);
 }
 
+// Upcoming sections, the nearest sale or fair first; undated sections last.
+function getUpcomingSections<T extends MarketSection>(sections: T[], today: string) {
+  return sections
+    .filter((section) => !isPastSection(section, today))
+    .sort((a, b) => {
+      if (a.start_date !== b.start_date) {
+        if (!a.start_date) return 1;
+        if (!b.start_date) return -1;
+        return a.start_date.localeCompare(b.start_date);
+      }
+      if (a.position !== b.position) return a.position - b.position;
+      return a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
+    });
+}
+
 function parseAuctionDateTimeRaw(dateTime?: string | null) {
   if (!dateTime) {
     return { auctionDate: '', auctionTime: '' };
@@ -671,7 +686,7 @@ const styles: Record<string, CSSProperties> = {
   sectionList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '12px',
+    gap: '6px',
     color: 'black'
   },
   sectionHeaderRow: {
@@ -1063,7 +1078,7 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
 
     if (merged.length > 0) {
       const today = getLocalDateKey(new Date());
-      const firstFutureId = merged.find((section) => !isPastSection(section, today))?.id ?? '';
+      const firstFutureId = getUpcomingSections(merged, today)[0]?.id ?? '';
       setItemForm((prev) => (
         prev.sectionId ? prev : { ...prev, sectionId: firstFutureId }
       ));
@@ -1108,7 +1123,7 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
     }
     if (draft?.itemForm) {
       const today = getLocalDateKey(new Date());
-      const futureSections = sections.filter((section) => !isPastSection(section, today));
+      const futureSections = getUpcomingSections(sections, today);
       const sectionId = futureSections.some((section) => section.id === draft.itemForm?.sectionId)
         ? draft.itemForm.sectionId
         : futureSections[0]?.id ?? '';
@@ -1155,7 +1170,7 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
 
 const todayDate = getLocalDateKey(new Date());
   const futureSections = useMemo(
-    () => sections.filter((section) => !isPastSection(section, todayDate)),
+    () => getUpcomingSections(sections, todayDate),
     [sections, todayDate]
   );
 const displaySections = useMemo(() => {
