@@ -37,6 +37,12 @@ describe('transport input parsing', () => {
     })
   })
 
+  it('accepts a nullable heir condition report flag', () => {
+    expect(parseTransportInput({ heir_condition_report: false }, false)).toEqual({ heir_condition_report: false })
+    expect(parseTransportInput({ heir_condition_report: null }, false)).toEqual({ heir_condition_report: null })
+    expect(parseTransportInput({ heir_condition_report: 'yes' }, false)).toBeNull()
+  })
+
   it('validates quote amount and currency', () => {
     expect(parseQuoteInput({ amount: -1 }, false)).toBeNull()
     expect(parseQuoteInput({ currency: 'XXX' }, false)).toBeNull()

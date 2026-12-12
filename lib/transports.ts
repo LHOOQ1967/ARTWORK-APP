@@ -69,6 +69,7 @@ export function parseTransportInput(body: Record<string, unknown> | null, isCrea
       crate_dimensions: text,
       is_framed: (value) => value === null || typeof value === 'boolean' ? value : undefined,
       framed_dimensions: text,
+      heir_condition_report: (value) => value === null || typeof value === 'boolean' ? value : undefined,
       final_invoice_pdf_url: httpUrl,
     },
     isCreate ? ['artwork_id'] : []

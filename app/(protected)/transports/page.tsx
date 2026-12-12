@@ -107,17 +107,30 @@ function PackingDimensions({
   )
 }
 
-function HeirConditionReport({ transport }: Readonly<{ transport: Transport }>) {
+function initialHeirReport(transport: Transport) {
+  if (transport.heir_condition_report !== undefined && transport.heir_condition_report !== null) {
+    return transport.heir_condition_report
+  }
+  return transport.heir_condition_report_url ? true : transport.artwork?.rapport_heritier ?? null
+}
+
+function HeirConditionReport({
+  transport, value, disabled, onChange,
+}: Readonly<{
+  transport: Transport
+  value: boolean | null
+  disabled: boolean
+  onChange: (value: boolean | null) => void
+}>) {
   const label = 'Condition Report Héritier'
   const url = transport.heir_condition_report_url
-  const required = url ? true : transport.artwork?.rapport_heritier ?? null
-  const state = required === null ? 'Unknown' : required ? 'Yes' : 'No'
+  const state = value === null ? 'Unknown' : value ? 'Yes' : 'No'
   return (
     <label className="flex max-w-full shrink-0 items-center gap-2 text-[16.8px] font-medium">
-      <ShipmentCheckbox label={label} value={required} disabled
-        symbol={required === null ? '?' : required ? undefined : 'x'}
-        title={`${label}: ${state}. Taken from the artwork sheet.`}
-        onChange={() => undefined} />
+      <ShipmentCheckbox label={label} value={value} disabled={disabled}
+        symbol={value === null ? '?' : value ? undefined : 'x'}
+        title={`${label}: ${state}. Checkmark = Yes, x = No, ? = Unknown. Click to change.`}
+        onChange={() => onChange(value === null ? true : value ? false : null)} />
       {url ? (
         <a className="text-[#007a5e] underline" href={url} target="_blank" rel="noopener noreferrer">
           {label}
@@ -391,6 +404,7 @@ function TransportCard({
   const [crateDimensions, setCrateDimensions] = useState(transport.crate_dimensions ?? '')
   const [isFramed, setIsFramed] = useState<boolean | null>(transport.is_framed ?? null)
   const [framedDimensions, setFramedDimensions] = useState(transport.framed_dimensions ?? '')
+  const [heirReport, setHeirReport] = useState<boolean | null>(initialHeirReport(transport))
   const [finalInvoiceFile, setFinalInvoiceFile] = useState<File>()
   const [saving, setSaving] = useState(false)
   const [candidateId, setCandidateId] = useState('all')
@@ -500,7 +514,8 @@ function TransportCard({
           <PackingDimensions label="Framed artwork dimensions" state={isFramed} value={framedDimensions}
             disabled={!canEdit || saving} placeholder="e.g. 120 x 80 x 10 cm" onChange={setFramedDimensions} />
         </div>
-        <HeirConditionReport transport={transport} />
+        <HeirConditionReport transport={transport} value={heirReport} disabled={!canEdit || saving}
+          onChange={setHeirReport} />
       </div>
 
       {members.filter((item) => item.id !== transport.id).map((item) => (
@@ -623,6 +638,7 @@ function TransportCard({
                       crate_dimensions: crateDimensions,
                       is_framed: isFramed,
                       framed_dimensions: framedDimensions,
+                      heir_condition_report: heirReport,
                     }
                     let body: typeof changes | FormData = changes
                     if (finalInvoiceFile) {
@@ -670,6 +686,7 @@ function GroupedArtwork({
   const [crateDimensions, setCrateDimensions] = useState(transport.crate_dimensions ?? '')
   const [isFramed, setIsFramed] = useState<boolean | null>(transport.is_framed ?? null)
   const [framedDimensions, setFramedDimensions] = useState(transport.framed_dimensions ?? '')
+  const [heirReport, setHeirReport] = useState<boolean | null>(initialHeirReport(transport))
 
   return (
     <div className="space-y-3 rounded border bg-transparent p-3">
@@ -705,6 +722,7 @@ function GroupedArtwork({
                 send(`/api/transports/${transport.id}`, 'PATCH', {
                   has_crate: hasCrate, crate_dimensions: crateDimensions,
                   is_framed: isFramed, framed_dimensions: framedDimensions,
+                  heir_condition_report: heirReport,
                 }))} />
             <button type="button" className="edit-button action-delete action-icon-only"
               aria-label="Remove from shipment" title="Remove from shipment"
@@ -727,7 +745,8 @@ function GroupedArtwork({
             <PackingDimensions label="Framed artwork dimensions" state={isFramed} value={framedDimensions}
               disabled={!canEdit} placeholder="e.g. 120 x 80 x 10 cm" onChange={setFramedDimensions} />
           </div>
-          <HeirConditionReport transport={transport} />
+          <HeirConditionReport transport={transport} value={heirReport} disabled={!canEdit}
+            onChange={setHeirReport} />
         </div>
       </div>
       {transport.final_invoice_pdf_url && (

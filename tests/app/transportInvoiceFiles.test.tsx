@@ -100,6 +100,21 @@ describe('transport final invoice upload UI', () => {
     expect(checkbox(rows[1]).checked).toBe(false)
     expect(checkbox(rows[1]).getAttribute('aria-checked')).toBe('false')
     expect(rows[1].querySelector('a')).toBeNull()
+    expect(checkbox(rows[0]).disabled).toBe(true)
+  })
+
+  it('lets editors set the shipment heir condition report and saves it', async () => {
+    mocks.fetchWithAuth.mockResolvedValueOnce(Response.json({
+      transports: [{ ...transport, heir_condition_report: null, artwork: { ...transport.artwork, rapport_heritier: true } }],
+      artworks: [], contacts: [], canEdit: true,
+    })).mockResolvedValueOnce(Response.json({ ok: true })).mockResolvedValueOnce(load())
+    await act(async () => root.render(<TransportsPage />))
+    const heir = container.querySelector<HTMLInputElement>('input[aria-label="Condition Report Héritier"]')!
+    expect(heir.checked).toBe(true)
+    await act(async () => heir.click())
+    expect(heir.getAttribute('aria-checked')).toBe('false')
+    await save()
+    expect(JSON.parse(mocks.fetchWithAuth.mock.calls[1][1].body)).toMatchObject({ heir_condition_report: false })
   })
 
   it('saves a file with the transport fields as multipart and shows the new document link', async () => {
