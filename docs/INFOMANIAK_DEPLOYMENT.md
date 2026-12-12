@@ -3,7 +3,53 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-08
+## Latest deployment: 2026-12-11
+
+- Deployed source: `main` at `a8be966` with valuation comparison changes
+  from `15561c6`; Node 20 and Next.js 16.2.3 remain in use. The deployed
+  source tree was `26368cbf977a147663e1ce729125a8649136e989`; this
+  post-deployment documentation update is not in the source ZIP.
+- Active Manager path: `/artmuse-staging-20261211-syMzsv`.
+- Active SSH path: `/srv/customer/artmuse-staging-20261211-syMzsv`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261208-P6FFYL`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261211-bjXFxB/active-release.tar`.
+  Archive readability and all five required entries were checked. The private
+  local copy and company share copy matched server SHA256
+  `680b2022ea235f3fa2b2c17e1a18be6ff6e0a11c4d5398978f069aa7c20d691e`.
+  The share also retains the 2026-12-04 and 2026-12-08 backups; no older
+  backup was removed during this deployment.
+- Source archive: `artmuse-source-20261211.zip`, 537 files, verified on upload
+  with SHA256 `12e9fd8457970cbc9e18099092b713086f05354784dcca7a2b87e69d454f22e9`.
+  It excludes environment files, dependencies and build output.
+- The operator performed Manager, SSH and SFTP steps. The copied environment
+  file matched the previous release and had mode `600`. The isolated candidate
+  retained `workerThreads: true`, `webpackBuildWorker: false` and `cpus: 1`.
+- Builder installation and compilation reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `CANDIDATE_BUILD_CHECK_OK`. Automatic reinstallation
+  was **No**, wrappers ended with `exit 1`, and logs were private. The install
+  reported nine warnings and no errors; the build log had no warning/error
+  matches. BUILD_ID was `CgANDg9NYocmdBh-jvqwy`.
+- No candidate smoke test on port 3001 was run, per standing instruction.
+  At the operator's explicit request, the shared Updates page was left
+  unchanged, as an exception to the release-notes checklist.
+- With explicit operator approval, the build command was restored to `true`,
+  the execution path was switched and the application was restarted once.
+  Node 20, `node server.js` and port 3000 were retained. HTTPS `/login` and
+  the new build manifest returned 200. The operator confirmed startup,
+  sign-in, lists, filters, factsheets, images, valuation history and Excel.
+  For Florac on 2025-08-31, all 66 displayed acquisition dates were on or
+  before the selected date.
+- Release checks: 118 test files / 1204 tests passed with four workers and
+  15-second test timeouts; TypeScript passed and ESLint reported 0 errors /
+  137 warnings. A concurrent initial test run had four timeouts. No database
+  migration was required.
+
+This directory is active production. Never reinstall dependencies or rebuild
+there. Preserve the previous release and backup for rollback.
+
+## Previous deployment: 2026-12-08
 
 - Deployed source: the uncommitted `main` worktree based on `74aaf4c`, including
   latest-value prefilling and thousands separators, as-of valuation/insurance
@@ -55,8 +101,8 @@ through the Manager Builder, followed by a site execution-path switch.
   separately before deployment; restoring the previous release does not
   revert database changes.
 
-This directory is active production. Never reinstall dependencies or rebuild
-there. Preserve the previous release and backup for rollback.
+This directory is retained as the rollback target; do not reinstall or rebuild
+in it.
 
 ## Previous deployment: 2026-12-04
 
