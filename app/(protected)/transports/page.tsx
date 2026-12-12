@@ -57,11 +57,12 @@ function ShipmentCheckbox({
         checked={value === true} disabled={disabled}
         ref={(input) => { if (input) input.indeterminate = value === null }}
         title={title}
-        className={`m-0 h-[21px] w-[21px] rounded-sm border ${value === true ? 'accent-[#006b42]' : 'appearance-none border-gray-500 bg-white'}`}
+        className={`m-0 h-[21px] w-[21px] rounded-sm border ${value === true ? 'accent-[#006b42]' : `appearance-none bg-white ${value === false ? 'border-red-600' : 'border-gray-500'}`}`}
         onChange={onChange} />
       {value !== true && (
         <span aria-hidden="true"
-         className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm leading-none text-black">
+         className={`pointer-events-none absolute inset-0 flex items-center justify-center leading-none ${
+           symbol === 'x' ? 'text-[19px] font-black text-red-600' : 'text-sm text-black'}`}>
          {symbol}
         </span>
       )}
