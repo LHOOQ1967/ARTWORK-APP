@@ -2,8 +2,9 @@
 'use client';
 
 import { formatDisplayDate } from '@/lib/displayDate';
-import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { LinkedText } from '@/components/ui/LinkedText';
+import { loadMarketDraft, saveMarketDraft } from '@/lib/marketDraft';
 import { AUCTION_CITY_OPTIONS, buildOutlookEventUrl } from '@/lib/outlookEvent';
 import { supabase } from '@/lib/supabaseBrowser';
 
@@ -128,6 +129,22 @@ type SectionEditState = {
   website: string;
   notes: string;
 };
+
+type SectionForm = Omit<SectionEditState, 'id'>;
+
+type ItemForm = Omit<EditState, 'id'> & { sectionId: string };
+
+// Unsaved entries kept for the browser tab; a missing key means that form is untouched.
+type MarketDraft = {
+  sectionForm?: SectionForm;
+  itemForm?: ItemForm;
+  sectionEditState?: SectionEditState;
+  editState?: EditState;
+};
+
+function hasText(...values: Array<string | undefined>) {
+  return values.some((value) => Boolean(value?.trim()));
+}
 
 function websiteHref(url: string) {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`;
@@ -876,7 +893,7 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [sectionForm, setSectionForm] = useState({
+  const [sectionForm, setSectionForm] = useState<SectionForm>({
     title: '',
     category: 'Foire' as MarketCategory,
     startDate: '',
@@ -885,7 +902,7 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
     notes: '',
   });
 
-  const [itemForm, setItemForm] = useState({
+  const [itemForm, setItemForm] = useState<ItemForm>({
     sectionId: '',
     itemType: 'web_link' as MarketItemType,
     label: '',
@@ -987,6 +1004,64 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
       active = false;
     };
   }, [applyMarketData]);
+
+  const draftRestoredRef = useRef(false);
+  const [draftReady, setDraftReady] = useState(false);
+
+  /* eslint-disable react-hooks/set-state-in-effect -- one-time restore of the saved draft after the data loads */
+  useEffect(() => {
+    // Wait for a known role: a failed load must not overwrite the saved entries.
+    if (loading || !role || draftRestoredRef.current) return;
+    draftRestoredRef.current = true;
+
+    const draft = role === 'Viewer' ? null : loadMarketDraft<MarketDraft>(window.sessionStorage);
+    let restored = false;
+    if (draft?.sectionForm) {
+      setSectionForm(draft.sectionForm);
+      restored = true;
+    }
+    if (draft?.itemForm) {
+      const sectionId = sections.some((section) => section.id === draft.itemForm?.sectionId)
+        ? draft.itemForm.sectionId
+        : sections[0]?.id ?? '';
+      setItemForm({ ...draft.itemForm, sectionId });
+      restored = true;
+    }
+    const sectionToEdit = draft?.sectionEditState;
+    if (sectionToEdit && sections.some((section) => section.id === sectionToEdit.id)) {
+      setSectionEditState(sectionToEdit);
+      restored = true;
+    }
+    const itemToEdit = draft?.editState;
+    if (itemToEdit && sections.some((section) => section.items.some((item) => item.id === itemToEdit.id))) {
+      setEditingItemId(itemToEdit.id);
+      setEditState(itemToEdit);
+      restored = true;
+    }
+    if (restored) setMessage('Unsaved entries were restored. Select any attached file again.');
+    setDraftReady(true);
+  }, [loading, role, sections]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  useEffect(() => {
+    if (!draftReady) return;
+    const draft: MarketDraft = {};
+    if (hasText(sectionForm.title, sectionForm.startDate, sectionForm.endDate, sectionForm.website, sectionForm.notes)) {
+      draft.sectionForm = sectionForm;
+    }
+    if (
+      itemForm.sessions.length > 0 ||
+      hasText(
+        itemForm.label, itemForm.url, itemForm.notes, itemForm.auctionHouse, itemForm.auctionCity,
+        itemForm.auctionDate, itemForm.auctionTime, itemForm.lotInfo, itemForm.catalogueStatus
+      )
+    ) {
+      draft.itemForm = itemForm;
+    }
+    if (sectionEditState) draft.sectionEditState = sectionEditState;
+    if (editState) draft.editState = editState;
+    saveMarketDraft(window.sessionStorage, draft);
+  }, [draftReady, sectionForm, itemForm, sectionEditState, editState]);
 
 
 const todayDate = getLocalDateKey(new Date());

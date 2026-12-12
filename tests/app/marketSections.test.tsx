@@ -75,6 +75,7 @@ async function setInputValue(input: HTMLInputElement, value: string) {
 
 describe('Art Market section auction fields', () => {
   beforeEach(() => {
+    sessionStorage.clear()
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     mocks.sections = [
       section('auction', 'Auction section', 'Ventes aux enchères', '2099-12-01'),
@@ -306,6 +307,38 @@ describe('Art Market section auction fields', () => {
     await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Save')!.click())
     expect(container.textContent).toContain('additional sale times could not be saved: Save failed')
     expect(mocks.writes.some((write) => write.table === 'market_auction_sessions' && write.operation === 'delete')).toBe(false)
+  })
+
+  it('keeps unsaved entries when leaving the page and clears them once saved forms are empty', async () => {
+    await renderPage()
+    const sectionsButton = [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Sections')!
+    await act(async () => sectionsButton.click())
+    await setInputValue(container.querySelector<HTMLInputElement>('#section-title')!, 'Art Basel 2027')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-label')!, 'Draft resource')
+    await act(async () => root.unmount())
+
+    root = createRoot(container)
+    await renderPage()
+    const restoredButton = [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Sections')!
+    await act(async () => restoredButton.click())
+    expect(container.querySelector<HTMLInputElement>('#section-title')!.value).toBe('Art Basel 2027')
+    expect(container.querySelector<HTMLInputElement>('#item-label')!.value).toBe('Draft resource')
+    expect(container.textContent).toContain('Unsaved entries were restored')
+
+    await setInputValue(container.querySelector<HTMLInputElement>('#section-title')!, '')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-label')!, '')
+    expect(sessionStorage.getItem('artmuse_market_page_draft_v1')).toBeNull()
+  })
+
+  it('does not restore entries for viewers', async () => {
+    sessionStorage.setItem('artmuse_market_page_draft_v1', JSON.stringify({
+      savedAt: Date.now(), draft: { sectionForm: { title: 'Hidden' } },
+    }))
+    mocks.role = 'Viewer'
+    await renderPage()
+    expect(container.textContent).not.toContain('Unsaved entries were restored')
   })
 
   it('only offers the Catalogue field when the selected section is an auction', async () => {
