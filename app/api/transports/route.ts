@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireRole, requireUser } from '@/lib/apiAuth'
+import { isHeirConditionReportDocumentLabel } from '@/lib/artworkDocumentOrder'
 import { parseTransportInput } from '@/lib/transports'
 
 const EDITOR_ROLES = ['Editor', 'Administrator'] as const
@@ -106,6 +107,21 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Like the artwork sheet, fall back to a linked document labelled as the heir condition report.
+  const heirLabelUrls: Record<string, string> = {}
+  if (artworkIds.length > 0) {
+    const { data: docs } = await supabase
+      .from('documents')
+      .select('artwork_id, url, label')
+      .in('document_type', ['onedrive', 'link'])
+      .in('artwork_id', artworkIds)
+    for (const doc of docs ?? []) {
+      if (doc.url && !heirLabelUrls[doc.artwork_id] && isHeirConditionReportDocumentLabel(doc.label)) {
+        heirLabelUrls[doc.artwork_id] = doc.url
+      }
+    }
+  }
+
   // The oldest history entry stems from the artwork proposal; show the acquisition date instead.
   const historyRows = history.data ?? []
   if (artworkId && historyRows.length > 0) {
@@ -126,7 +142,8 @@ export async function GET(request: NextRequest) {
       return {
         ...t,
         image_url: images[t.artwork_id] ?? null,
-        heir_condition_report_url: heirDocumentId ? heirDocumentUrls[heirDocumentId] ?? null : null,
+        heir_condition_report_url:
+          (heirDocumentId ? heirDocumentUrls[heirDocumentId] : null) ?? heirLabelUrls[t.artwork_id] ?? null,
       }
     }),
     history: historyRows,
