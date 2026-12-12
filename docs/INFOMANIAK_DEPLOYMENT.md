@@ -683,6 +683,39 @@ their own backups.
 
 ## 2. Prepare a new release
 
+### 2a. Preferred: clone the exact commit through the Builder (validated 2026-12-12)
+
+The repository is public and the server has `git` 2.39.5, so the source can be
+fetched directly from GitHub instead of building, uploading and extracting an
+archive. A throwaway Builder run cloned the repository, checked out a specific
+commit and copied `.env.production` (mode `600`) in under a minute; the
+active site stayed at HTTP 200 and the test directory was deleted afterwards.
+This is validated for the clone step only; the full clone, `npm ci` and
+`npm run build:prod` sequence has not yet been run end to end.
+
+Rules:
+
+- Deploy a full commit SHA that is already on `origin/main`, never a branch name.
+  Record the SHA in the release notes instead of an archive hash.
+- The target directory must be new. Do not run `git pull` in the active release.
+- Keep the build command in the Manager only for the run, then restore it to
+  `true`. Automatic reinstallation must be **No** and the command must end with
+  `exit 1`.
+- If the repository becomes private, add a read-only deploy key or token on the
+  server; never put credentials in the build command or this document.
+
+Build command template (replace the directory name, SHA and active path):
+
+```sh
+(umask 077; R=/srv/customer/artmuse-staging-<date>-<suffix>; git clone --no-checkout https://github.com/LHOOQ1967/ARTWORK-APP.git $R && cd $R && git checkout --detach <full-sha> && git rev-parse HEAD && cp -n <active-release>/.env.production . && npm ci --include=dev --no-audit --no-fund && echo STAGING_INSTALL_OK && npm run build:prod && echo STAGING_BUILD_OK) > $R-build.log 2>&1; exit 1
+```
+
+Then verify `STAGING_INSTALL_OK`, `STAGING_BUILD_OK`, `.next/BUILD_ID` and
+`node_modules/next/package.json`, and continue with sections 4 and 5. Backup
+(section 1), path switch and restart remain manual.
+
+### 2b. Fallback: upload an archive
+
 Create a unique private directory such as
 `/srv/customer/artmuse-staging-<date>-XXXXXX` using `mktemp -d`.
 Upload the source archive, compare its SHA256, then extract only in that new
