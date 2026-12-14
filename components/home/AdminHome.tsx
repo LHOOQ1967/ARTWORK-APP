@@ -13,7 +13,7 @@ type DashboardLink = {
 }
 
 const proposals: DashboardLink[] = [
-  { href: '/artworks/active', title: 'Active proposals', subtitle: 'Sorted by priority' },
+  { href: '/artworks/active', title: 'Active proposals', subtitle: 'Grouped by market type' },
   { href: '/artworks', title: 'All proposals', subtitle: 'Browse every proposal' },
   { href: '/artworks/updated', title: 'Recently updated', subtitle: 'Latest changes first' },
   { href: '/artworks/archived', title: 'Archives', subtitle: 'Past and declined proposals' },
@@ -44,27 +44,15 @@ const tools: DashboardLink[] = [
   { href: '/market', title: 'Market', subtitle: 'Fairs and auctions' },
   { href: '/library', title: 'Library', subtitle: 'Blondeau & Cie' },
   {
+    href: 'https://buyerspremium.blondeau.ch/blondeau.php',
+    title: 'Blondeau Commission Calculator',
+    subtitle: 'Open calculator',
+    external: true,
+  },
+  {
     href: 'https://buyerspremium.blondeau.ch/auction_time.php',
     title: 'Auction time',
     subtitle: 'Open calculator',
-    external: true,
-  },
-  {
-    href: 'https://buyerspremium.blondeau.ch/blondeau.php',
-    title: 'Buyers premium and commission Blondeau Calculator',
-    subtitle: 'Open calculator',
-    external: true,
-  },
-  {
-    href: 'https://buyerspremium.blondeau.ch/admin.php',
-    title: "Admin – Buyer's Premium",
-    subtitle: 'Manage premium calculator',
-    external: true,
-  },
-  {
-    href: 'https://buyerspremium.blondeau.ch/clients.php',
-    title: 'Admin – Blondeau commissions',
-    subtitle: 'Manage commissions',
     external: true,
   },
 ]

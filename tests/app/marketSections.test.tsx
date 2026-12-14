@@ -75,10 +75,11 @@ async function setInputValue(input: HTMLInputElement, value: string) {
 
 describe('Art Market section auction fields', () => {
   beforeEach(() => {
+    sessionStorage.clear()
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     mocks.sections = [
       section('auction', 'Auction section', 'Ventes aux enchères', '2099-12-01'),
-      section('fair', 'Fair section', 'Foire', '2099-11-30'),
+      section('fair', 'Fair section', 'Foire', '2099-12-15'),
     ]
     mocks.items = [
       item('auction-item', 'auction', 'Auction lot'),
@@ -191,6 +192,24 @@ describe('Art Market section auction fields', () => {
     expect(sectionTitles()).not.toContain('Past section')
   })
 
+  it('orders calendar sections by their nearest upcoming sale', async () => {
+    mocks.sections = [
+      section('early-section', 'Early section', 'Ventes aux enchères', '2099-01-01'),
+      section('late-section', 'Late section', 'Ventes aux enchères', '2099-02-01'),
+    ]
+    mocks.items = [
+      { ...item('later-sale', 'early-section', 'Later sale'), auction_datetime: '2099-12-20T10:00:00' },
+      { ...item('sooner-sale', 'late-section', 'Sooner sale'), auction_datetime: '2099-12-05T10:00:00' },
+    ]
+    await renderPage()
+    await act(async () => [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Auction calendar')!.click())
+    const text = container.querySelector('table[aria-label="Auction calendar"]')!.textContent!
+    expect(text.indexOf('Sooner sale')).toBeGreaterThan(-1)
+    expect(text.indexOf('Sooner sale')).toBeLessThan(text.indexOf('Later sale'))
+    expect(text.indexOf('Late section')).toBeLessThan(text.indexOf('Early section'))
+  })
+
   it('shows one calendar row per sale time with its lot/page note', async () => {
     mocks.items = [
       { ...item('auction-item', 'auction', 'Auction lot'), lot_info: 'Lot 25, p. 48' },
@@ -247,7 +266,7 @@ describe('Art Market section auction fields', () => {
     await renderPage()
     await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
     const title = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Auction lot')!
-    expect([...title.parentElement!.children].map((element) => element.textContent)).toEqual(["Christie's", 'Paris:', 'Auction lot'])
+    expect([...title.parentElement!.children].map((element) => element.textContent).slice(0, 3)).toEqual(["Christie's", 'Paris:', 'Auction lot'])
     const links = [...container.querySelectorAll<HTMLAnchorElement>('a[aria-label^="Create an Outlook meeting for Auction lot at"]')]
     expect(links).toHaveLength(2)
     expect(links.map((link) => new URL(link.href).searchParams.get('startdt'))).toEqual([
@@ -255,8 +274,9 @@ describe('Art Market section auction fields', () => {
     ])
     expect(links[0].parentElement?.textContent).toContain('12:00')
     expect(links[1].parentElement?.textContent).toContain('15:30')
-    expect(links[0].parentElement?.style.flexBasis).toBe('100%')
-    expect(links[1].parentElement?.style.flexBasis).toBe('100%')
+    // Sale times share the line of the sale title.
+    expect(links[0].parentElement?.parentElement).toBe(title.parentElement)
+    expect(links[1].parentElement?.parentElement).toBe(title.parentElement)
     expect(links[0].parentElement?.textContent).toContain('Lots 1–40')
     expect(links[1].parentElement?.textContent).toContain('Lots 41–70')
     expect(links[0].parentElement?.textContent).not.toContain('Lot / page:')
@@ -269,7 +289,7 @@ describe('Art Market section auction fields', () => {
     await renderPage()
     await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
     const title = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Auction lot')!
-    expect([...title.parentElement!.children].map((element) => element.textContent)).toEqual(["Christie's", 'Auction lot'])
+    expect([...title.parentElement!.children].map((element) => element.textContent).slice(0, 2)).toEqual(["Christie's", 'Auction lot'])
   })
 
   it('moves same-day times with the sale date while preserving older different-day times', async () => {
@@ -306,6 +326,125 @@ describe('Art Market section auction fields', () => {
     await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Save')!.click())
     expect(container.textContent).toContain('additional sale times could not be saved: Save failed')
     expect(mocks.writes.some((write) => write.table === 'market_auction_sessions' && write.operation === 'delete')).toBe(false)
+  })
+
+  it('keeps unsaved entries when leaving the page and clears them once saved forms are empty', async () => {
+    await renderPage()
+    const sectionsButton = [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Sections')!
+    await act(async () => sectionsButton.click())
+    await setInputValue(container.querySelector<HTMLInputElement>('#section-title')!, 'Art Basel 2027')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-label')!, 'Draft resource')
+    await act(async () => root.unmount())
+
+    root = createRoot(container)
+    await renderPage()
+    const restoredButton = [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Sections')!
+    await act(async () => restoredButton.click())
+    expect(container.querySelector<HTMLInputElement>('#section-title')!.value).toBe('Art Basel 2027')
+    expect(container.querySelector<HTMLInputElement>('#item-label')!.value).toBe('Draft resource')
+    expect(container.textContent).toContain('Unsaved entries were restored')
+
+    await setInputValue(container.querySelector<HTMLInputElement>('#section-title')!, '')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-label')!, '')
+    expect(sessionStorage.getItem('artmuse_market_page_draft_v1')).toBeNull()
+  })
+
+  it('does not restore entries for viewers', async () => {
+    sessionStorage.setItem('artmuse_market_page_draft_v1', JSON.stringify({
+      savedAt: Date.now(), draft: { sectionForm: { title: 'Hidden' } },
+    }))
+    mocks.role = 'Viewer'
+    await renderPage()
+    expect(container.textContent).not.toContain('Unsaved entries were restored')
+  })
+
+  it('only offers upcoming sections when adding a resource, the nearest first', async () => {
+    mocks.sections = [
+      section('far', 'Far fair', 'Foire', '2099-12-30'),
+      section('past-sec', 'Past section', 'Foire', '2000-01-01'),
+      section('auction', 'Auction section', 'Ventes aux enchères', '2099-12-01'),
+      section('fair', 'Fair section', 'Foire', '2099-11-15'),
+    ]
+    await renderPage()
+    const sectionSelect = [...container.querySelectorAll('select')]
+      .find((select) => select.querySelector('option[value="fair"]'))!
+    const values = [...sectionSelect.options].map((option) => option.value)
+    expect(values).toEqual(['', 'fair', 'auction', 'far'])
+    expect(sectionSelect.value).toBe('fair')
+  })
+
+  it('saves an Online auction with start and end dates and no sale time', async () => {
+    await renderPage()
+    const typeSelect = container.querySelector<HTMLSelectElement>('#item-auction-type')!
+    expect(typeSelect.value).toBe('Live')
+    await act(async () => {
+      typeSelect.value = 'Online'
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(container.querySelector('#item-auction-date')).toBeNull()
+    expect(container.querySelector('#item-auction-time')).toBeNull()
+    expect([...container.querySelectorAll('button')].some((button) => button.textContent?.includes('Add sale time'))).toBe(false)
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-label')!, 'Online sale')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-url')!, 'https://example.com')
+    const form = typeSelect.closest('form')!
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(container.textContent).toContain('Enter the start and end dates of the online auction.')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-start')!, '2099-12-05')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-end')!, '2099-12-01')
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(container.textContent).toContain('Enter the start and end times of the online auction.')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-start-time')!, '10:00')
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-end-time')!, '18:30')
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(container.textContent).toContain('end must not be before its start')
+    expect(mocks.writes).toHaveLength(0)
+    await setInputValue(container.querySelector<HTMLInputElement>('#item-online-end')!, '2099-12-12')
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(mocks.writes.find((write) => write.table === 'market_section_items')?.values).toMatchObject({
+      auction_type: 'Online',
+      online_start_date: '2099-12-05',
+      online_end_date: '2099-12-12',
+      online_start_time: '10:00',
+      online_end_time: '18:30',
+      auction_datetime: null,
+    })
+  })
+
+  it('shows the date range of an Online auction in the list', async () => {
+    mocks.items = [{
+      ...item('auction-item', 'auction', 'Online sale'),
+      auction_datetime: null,
+      auction_type: 'Online',
+      online_start_date: '2099-12-05',
+      online_end_date: '2099-12-12',
+      online_start_time: '10:00:00',
+      online_end_time: '18:30:00',
+    }]
+    await renderPage()
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    expect(container.textContent).toMatch(/Online · .*10:00 – .*18:30 \(heure locale\)/)
+  })
+
+  it('sorts sales chronologically, finished first, using the end date of online sales', async () => {
+    const dated = (id: string, label: string, fields: Record<string, unknown>) => ({
+      ...item(id, 'auction', label), auction_datetime: null, ...fields,
+    })
+    mocks.items = [
+      dated('old', 'Old sale', { auction_datetime: '2000-01-01T10:00:00' }),
+      dated('recent', 'Recent sale', { auction_datetime: '2001-01-01T10:00:00' }),
+      dated('far', 'Far sale', { auction_datetime: '2099-12-31T10:00:00' }),
+      dated('online', 'Online sale', { auction_type: 'Online', online_start_date: '2099-01-01', online_end_date: '2099-06-30' }),
+      dated('undated', 'Undated sale', {}),
+    ]
+    await renderPage()
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    const order = ['Old sale', 'Recent sale', 'Online sale', 'Far sale', 'Undated sale']
+    const text = container.textContent!
+    const positions = order.map((label) => text.indexOf(label))
+    expect(positions.every((position) => position >= 0)).toBe(true)
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions)
   })
 
   it('only offers the Catalogue field when the selected section is an auction', async () => {

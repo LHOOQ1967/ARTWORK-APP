@@ -39,12 +39,15 @@ export type Transport = {
   crate_dimensions: string | null
   is_framed: boolean | null
   framed_dimensions: string | null
+  heir_condition_report?: boolean | null
   image_url: string | null
+  heir_condition_report_url?: string | null
   artwork: {
     title: string | null
     year_execution: number | null
     year_execution_start?: number | null
     date_acquisition: string | null
+    rapport_heritier?: boolean | null
     destination_contact_id?: string | null
     destination_address_id?: string | null
     artist: { first_name: string | null; last_name: string | null } | null

@@ -271,6 +271,20 @@ button.action-icon-only {
   border-radius: 8px !important;
 }
 
+button.action-icon-small {
+  width: 24px !important;
+  height: 24px !important;
+  min-height: 0 !important;
+  padding: 5px !important;
+  border-radius: 5px !important;
+}
+
+button.action-icon-small::before {
+  width: 14px;
+  height: 14px;
+  flex-basis: 14px;
+}
+
 .artwork-document-drop-zone:focus-within {
   outline: 3px solid rgba(0, 96, 57, 0.25);
   outline-offset: 2px;

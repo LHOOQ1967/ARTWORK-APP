@@ -2,8 +2,9 @@
 'use client';
 
 import { formatDisplayDate } from '@/lib/displayDate';
-import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { LinkedText } from '@/components/ui/LinkedText';
+import { loadMarketDraft, saveMarketDraft } from '@/lib/marketDraft';
 import { AUCTION_CITY_OPTIONS, buildOutlookEventUrl } from '@/lib/outlookEvent';
 import { supabase } from '@/lib/supabaseBrowser';
 
@@ -14,6 +15,7 @@ type MarketCategory = 'Foire' | 'Ventes aux enchères' | 'Autre';
 type MarketItemType = 'web_link' | 'document';
 type CatalogueStatus = 'Yes' | 'No' | 'Received' | 'Printed';
 type PaddlePlacesStatus = 'No' | 'Yes 1' | 'Yes 2';
+type AuctionType = 'Live' | 'Online';
 type ItemSortMode = 'label_asc' | 'created_desc' | 'auction_datetime_asc';
 type MarketViewMode = 'sections' | 'calendar' | 'fairs';
 
@@ -65,6 +67,11 @@ type MarketSectionItemView = {
   auction_house: string | null;
   auction_datetime: string | null;
   auction_city: string | null;
+  auction_type: AuctionType | null;
+  online_start_date: string | null;
+  online_end_date: string | null;
+  online_start_time: string | null;
+  online_end_time: string | null;
   catalogue_status: CatalogueStatus | null;
   paddle_places: PaddlePlacesStatus | null;
   document_id: string | null;
@@ -112,6 +119,11 @@ type EditState = {
   documentType: string;
   auctionHouse: string;
   auctionCity: string;
+  auctionType: AuctionType;
+  onlineStartDate: string;
+  onlineEndDate: string;
+  onlineStartTime: string;
+  onlineEndTime: string;
   auctionDate: string;
   auctionTime: string;
   lotInfo: string;
@@ -128,6 +140,54 @@ type SectionEditState = {
   website: string;
   notes: string;
 };
+
+type SectionForm = Omit<SectionEditState, 'id'>;
+
+type ItemForm = Omit<EditState, 'id'> & { sectionId: string };
+
+// Unsaved entries kept for the browser tab; a missing key means that form is untouched.
+type MarketDraft = {
+  sectionForm?: SectionForm;
+  itemForm?: ItemForm;
+  sectionEditState?: SectionEditState;
+  editState?: EditState;
+};
+
+// Drafts saved before the auction type existed lack these fields.
+const EMPTY_AUCTION_TYPE_FIELDS = {
+  auctionType: 'Live' as AuctionType,
+  onlineStartDate: '',
+  onlineEndDate: '',
+  onlineStartTime: '',
+  onlineEndTime: '',
+};
+
+// Online sales run between two local date-times; live sales keep the date and time fields.
+type OnlineWindow = Pick<EditState, 'onlineStartDate' | 'onlineEndDate' | 'onlineStartTime' | 'onlineEndTime'>;
+
+function validateOnlineDates(form: OnlineWindow) {
+  if (!form.onlineStartDate || !form.onlineEndDate) return 'Enter the start and end dates of the online auction.';
+  if (!form.onlineStartTime || !form.onlineEndTime) return 'Enter the start and end times of the online auction.';
+  if (`${form.onlineEndDate}T${form.onlineEndTime}` < `${form.onlineStartDate}T${form.onlineStartTime}`) {
+    return 'The online auction end must not be before its start.';
+  }
+  return null;
+}
+
+function auctionTypeColumns(form: Pick<EditState, 'auctionType'> & OnlineWindow) {
+  const online = form.auctionType === 'Online';
+  return {
+    auction_type: form.auctionType,
+    online_start_date: online ? form.onlineStartDate || null : null,
+    online_end_date: online ? form.onlineEndDate || null : null,
+    online_start_time: online ? form.onlineStartTime || null : null,
+    online_end_time: online ? form.onlineEndTime || null : null,
+  };
+}
+
+function hasText(...values: Array<string | undefined>) {
+  return values.some((value) => Boolean(value?.trim()));
+}
 
 function websiteHref(url: string) {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`;
@@ -155,6 +215,21 @@ function isPastSection(section: MarketSection, today: string) {
   return Boolean(section.end_date && section.end_date < today);
 }
 
+// Upcoming sections, the nearest sale or fair first; undated sections last.
+function getUpcomingSections<T extends MarketSection>(sections: T[], today: string) {
+  return sections
+    .filter((section) => !isPastSection(section, today))
+    .sort((a, b) => {
+      if (a.start_date !== b.start_date) {
+        if (!a.start_date) return 1;
+        if (!b.start_date) return -1;
+        return a.start_date.localeCompare(b.start_date);
+      }
+      if (a.position !== b.position) return a.position - b.position;
+      return a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
+    });
+}
+
 function parseAuctionDateTimeRaw(dateTime?: string | null) {
   if (!dateTime) {
     return { auctionDate: '', auctionTime: '' };
@@ -179,6 +254,19 @@ function formatAuctionDateTimeLocal(dateTime?: string | null) {
   if (!auctionTime) return `${dateLabel} (heure locale)`;
 
   return `${dateLabel}, ${auctionTime} (heure locale)`;
+}
+
+function formatOnlinePoint(date?: string | null, time?: string | null) {
+  if (!date) return '';
+  const label = formatDisplayDate(date);
+  return time ? `${label}, ${time.slice(0, 5)}` : label;
+}
+
+function formatOnlineRange(item: MarketSectionItemView) {
+  const start = formatOnlinePoint(item.online_start_date, item.online_start_time);
+  const end = formatOnlinePoint(item.online_end_date, item.online_end_time);
+  const range = start && end ? `${start} – ${end}` : start || end;
+  return range && (item.online_start_time || item.online_end_time) ? `${range} (heure locale)` : range;
 }
 
 function buildAuctionDateTime(date?: string, time?: string) {
@@ -340,6 +428,13 @@ async function fetchMarketData(): Promise<MarketDataResult> {
 
 
 
+function getAuctionSortValue(item: MarketSectionItemView) {
+  if (item.auction_type === 'Online' && item.online_end_date) {
+    return `${item.online_end_date}T${item.online_end_time?.slice(0, 5) ?? '23:59'}:59`;
+  }
+  return item.auction_datetime ?? null;
+}
+
 function sortItems(
   items: MarketSectionItemView[],
   mode: ItemSortMode,
@@ -353,12 +448,16 @@ function sortItems(
     }
 
     if (mode === 'auction_datetime_asc' && sectionCategory === 'Ventes aux enchères') {
-      const aValue = a.auction_datetime ?? '9999-12-31T23:59:59';
-      const bValue = b.auction_datetime ?? '9999-12-31T23:59:59';
+      // Chronological: finished sales first, then upcoming ones, soonest first; undated last.
+      // Online sales are ranked by their end date.
+      const aValue = getAuctionSortValue(a);
+      const bValue = getAuctionSortValue(b);
 
-      if (aValue < bValue) return -1;
-      if (aValue > bValue) return 1;
-
+      if (aValue === null && bValue !== null) return 1;
+      if (aValue !== null && bValue === null) return -1;
+      if (aValue !== null && bValue !== null && aValue !== bValue) {
+        return aValue < bValue ? -1 : 1;
+      }
       // en cas d'égalité sur la date de vente, on met les plus récents d'abord
       if (a.created_at > b.created_at) return -1;
       if (a.created_at < b.created_at) return 1;
@@ -391,6 +490,11 @@ function makeEditState(item: MarketSectionItemView): EditState {
     documentType: item.document_type ?? 'market_pdf',
     auctionHouse: item.auction_house ?? '',
     auctionCity: item.auction_city ?? '',
+    auctionType: item.auction_type ?? 'Live',
+    onlineStartDate: item.online_start_date ?? '',
+    onlineEndDate: item.online_end_date ?? '',
+    onlineStartTime: item.online_start_time?.slice(0, 5) ?? '',
+    onlineEndTime: item.online_end_time?.slice(0, 5) ?? '',
     auctionDate,
     auctionTime,
     lotInfo: item.lot_info ?? '',
@@ -467,7 +571,7 @@ const styles: Record<string, CSSProperties> = {
 
   cardHeader: {
     borderBottom: '1px solid #e2e8f0',
-    padding: '20px 22px 16px',
+    padding: '12px 18px 10px',
     background: '#fbfcfb',
   },
   cardTitle: {
@@ -552,6 +656,36 @@ const styles: Record<string, CSSProperties> = {
     fontSize: '14px',
     fontWeight: 600,
   },
+  compactButton: {
+    boxSizing: 'border-box',
+    width: '24px',
+    height: '24px',
+    minWidth: 0,
+    minHeight: 0,
+    padding: 0,
+    fontSize: '14px',
+    lineHeight: 1,
+    borderRadius: '5px',
+  },
+  sectionSortButton: {
+    boxSizing: 'border-box',
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: '24px',
+    minHeight: 0,
+    padding: '0 8px',
+    lineHeight: 1,
+  },
+  compactSelect: {
+    width: '46px',
+    border: '1px solid #cbd5e1',
+    background: '#ffffff',
+    borderRadius: '6px',
+    padding: '2px 0 2px 2px',
+    fontSize: '12px',
+    color: '#0f172a',
+    boxSizing: 'border-box',
+  },
   buttonDanger: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -573,13 +707,13 @@ const styles: Record<string, CSSProperties> = {
   sectionList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '24px',
+    gap: '6px',
     color: 'black'
   },
   sectionHeaderRow: {
     display: 'flex',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: '16px',
     flexWrap: 'wrap',
   },
@@ -613,15 +747,16 @@ const styles: Record<string, CSSProperties> = {
   },
   sectionTitleText: {
     margin: 0,
-    fontSize: '21px',
-    fontWeight: 400,
+    fontSize: '16px',
+    // 700 maps to the real Akzidenz-Grotesk BQ Bold face (no synthetic bold).
+    fontWeight: 700,
   },
   metaRow: {
-    display: 'flex',
+    display: 'inline-flex',
     flexWrap: 'wrap',
-    gap: '16px',
+    gap: '12px',
     color: '#334155',
-    fontSize: '16px',
+    fontSize: '12.8px',
     fontWeight: 500,
   },
   noteText: {
@@ -643,12 +778,12 @@ const styles: Record<string, CSSProperties> = {
   itemList: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '12px',
+    gap: '3px',
   },
   itemCard: {
     border: '1px solid #9db5a7',
-    borderRadius: '10px',
-    padding: '8px',
+    borderRadius: '8px',
+    padding: '4px 8px',
     background: '#e9f3ec',
     display: 'flex',
     justifyContent: 'space-between',
@@ -661,39 +796,38 @@ const styles: Record<string, CSSProperties> = {
     minWidth: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: '4px',
+    gap: 0,
   },
   itemHeaderRow: {
     display: 'flex',
     alignItems: 'center',
-    gap: '8px',
+    gap: '6px',
     flexWrap: 'wrap',
   },
   itemLinkActive: {
     color: '#0f172a',
     textDecoration: 'underline',
-    textDecorationColor: '#cbd5e1',
-    textUnderlineOffset: '4px',
+    textDecorationColor: '#0f172a',
+    textDecorationThickness: '1px',
+    textUnderlineOffset: '3px',
     fontFamily: 'inherit',
-    fontSize: '18px',
-    // 700 maps to the real Akzidenz-Grotesk BQ Bold face (no synthetic bold).
-    fontWeight: 700,
-    lineHeight: 1.6,
+    fontSize: '15px',
+    fontWeight: 400,
+    lineHeight: 1.4,
   },
   itemLinkInactive: {
     color: '#0f172a',
     fontFamily: 'inherit',
-    fontSize: '18px',
-    // 700 maps to the real Akzidenz-Grotesk BQ Bold face (no synthetic bold).
-    fontWeight: 700,
-    lineHeight: 1.6,
+    fontSize: '15px',
+    fontWeight: 400,
+    lineHeight: 1.4,
   },
   itemMetaText: {
     color: '#000000',
     fontFamily: 'inherit',
-    fontSize: '18px',
-    fontWeight: 500,
-    lineHeight: 1.6,
+    fontSize: '14px',
+    fontWeight: 400,
+    lineHeight: 1.4,
   },
   outlookButton: {
     display: 'inline-flex',
@@ -713,9 +847,9 @@ const styles: Record<string, CSSProperties> = {
     margin: 0,
     color: '#334155',
     fontFamily: 'inherit',
-    fontSize: '16px',
+    fontSize: '13px',
     fontWeight: 400,
-    lineHeight: 1.6,
+    lineHeight: 1.4,
   },
   rightActions: {
     display: 'flex',
@@ -876,7 +1010,7 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [sectionForm, setSectionForm] = useState({
+  const [sectionForm, setSectionForm] = useState<SectionForm>({
     title: '',
     category: 'Foire' as MarketCategory,
     startDate: '',
@@ -885,7 +1019,7 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
     notes: '',
   });
 
-  const [itemForm, setItemForm] = useState({
+  const [itemForm, setItemForm] = useState<ItemForm>({
     sectionId: '',
     itemType: 'web_link' as MarketItemType,
     label: '',
@@ -895,6 +1029,11 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
     documentType: 'market_pdf',
     auctionHouse: '',
     auctionCity: '',
+    auctionType: 'Live',
+    onlineStartDate: '',
+    onlineEndDate: '',
+    onlineStartTime: '',
+    onlineEndTime: '',
     auctionDate: '',
     auctionTime: '',
     lotInfo: '',
@@ -961,8 +1100,10 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
     });
 
     if (merged.length > 0) {
+      const today = getLocalDateKey(new Date());
+      const firstFutureId = getUpcomingSections(merged, today)[0]?.id ?? '';
       setItemForm((prev) => (
-        prev.sectionId ? prev : { ...prev, sectionId: merged[0].id }
+        prev.sectionId ? prev : { ...prev, sectionId: firstFutureId }
       ));
     }
 
@@ -988,8 +1129,73 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
     };
   }, [applyMarketData]);
 
+  const draftRestoredRef = useRef(false);
+  const [draftReady, setDraftReady] = useState(false);
+
+  /* eslint-disable react-hooks/set-state-in-effect -- one-time restore of the saved draft after the data loads */
+  useEffect(() => {
+    // Wait for a known role: a failed load must not overwrite the saved entries.
+    if (loading || !role || draftRestoredRef.current) return;
+    draftRestoredRef.current = true;
+
+    const draft = role === 'Viewer' ? null : loadMarketDraft<MarketDraft>(window.sessionStorage);
+    let restored = false;
+    if (draft?.sectionForm) {
+      setSectionForm(draft.sectionForm);
+      restored = true;
+    }
+    if (draft?.itemForm) {
+      const today = getLocalDateKey(new Date());
+      const futureSections = getUpcomingSections(sections, today);
+      const sectionId = futureSections.some((section) => section.id === draft.itemForm?.sectionId)
+        ? draft.itemForm.sectionId
+        : futureSections[0]?.id ?? '';
+      setItemForm({ ...EMPTY_AUCTION_TYPE_FIELDS, ...draft.itemForm, sectionId });
+      restored = true;
+    }
+    const sectionToEdit = draft?.sectionEditState;
+    if (sectionToEdit && sections.some((section) => section.id === sectionToEdit.id)) {
+      setSectionEditState(sectionToEdit);
+      restored = true;
+    }
+    const itemToEdit = draft?.editState;
+    if (itemToEdit && sections.some((section) => section.items.some((item) => item.id === itemToEdit.id))) {
+      setEditingItemId(itemToEdit.id);
+      setEditState({ ...EMPTY_AUCTION_TYPE_FIELDS, ...itemToEdit });
+      restored = true;
+    }
+    if (restored) setMessage('Unsaved entries were restored. Select any attached file again.');
+    setDraftReady(true);
+  }, [loading, role, sections]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  useEffect(() => {
+    if (!draftReady) return;
+    const draft: MarketDraft = {};
+    if (hasText(sectionForm.title, sectionForm.startDate, sectionForm.endDate, sectionForm.website, sectionForm.notes)) {
+      draft.sectionForm = sectionForm;
+    }
+    if (
+      itemForm.sessions.length > 0 ||
+      hasText(
+        itemForm.label, itemForm.url, itemForm.notes, itemForm.auctionHouse, itemForm.auctionCity,
+        itemForm.auctionDate, itemForm.auctionTime, itemForm.lotInfo, itemForm.catalogueStatus,
+        itemForm.onlineStartDate, itemForm.onlineEndDate, itemForm.onlineStartTime, itemForm.onlineEndTime
+      )
+    ) {
+      draft.itemForm = itemForm;
+    }
+    if (sectionEditState) draft.sectionEditState = sectionEditState;
+    if (editState) draft.editState = editState;
+    saveMarketDraft(window.sessionStorage, draft);
+  }, [draftReady, sectionForm, itemForm, sectionEditState, editState]);
+
 
 const todayDate = getLocalDateKey(new Date());
+  const futureSections = useMemo(
+    () => getUpcomingSections(sections, todayDate),
+    [sections, todayDate]
+  );
 const displaySections = useMemo(() => {
   const sortedSections = sections.map((section) => ({
     ...section,
@@ -1063,7 +1269,12 @@ const calendarSections = useMemo(() => displaySections
 
     return { ...section, entries };
   })
-  .filter((section) => section.entries.length > 0), [displaySections, todayDate]);
+  .filter((section) => section.entries.length > 0)
+  // Sections are listed by their nearest upcoming sale, not by the section date.
+  .sort((a, b) =>
+    a.entries[0].datetime.localeCompare(b.entries[0].datetime) ||
+    a.title.localeCompare(b.title, 'en', { sensitivity: 'base' })
+  ), [displaySections, todayDate]);
 
 const calendarEntryCount = calendarSections.reduce(
   (count, section) => count + section.entries.length,
@@ -1131,18 +1342,28 @@ const fairCalendarSections = useMemo(() => displaySections
       return;
     }
 
-    if (editState.sessions.length > 0 && !editState.auctionDate) {
+    const isAuctionItem = sections.find((section) => section.id === item.section_id)?.category === 'Ventes aux enchères';
+    const isOnline = isAuctionItem && editState.auctionType === 'Online';
+    const onlineError = isOnline ? validateOnlineDates(editState) : null;
+    if (onlineError) {
+      setErrorMessage(onlineError);
+      setSaving(false);
+      return;
+    }
+    const editedSessions = isOnline ? [] : editState.sessions;
+
+    if (editedSessions.length > 0 && !editState.auctionDate) {
       setErrorMessage('Enter the sale date before adding sale times.');
       setSaving(false);
       return;
     }
-    if (editState.sessions.some((session) => !session.time)) {
+    if (editedSessions.some((session) => !session.time)) {
       setErrorMessage('Enter a time for each additional sale time.');
       setSaving(false);
       return;
     }
 
-    const sessionsWithIds = editState.sessions.map((session) => ({
+    const sessionsWithIds = editedSessions.map((session) => ({
       ...session,
       id: session.id ?? crypto.randomUUID(),
     }));
@@ -1150,7 +1371,7 @@ const fairCalendarSections = useMemo(() => displaySections
 
     const auctionHouse = editState.auctionHouse.trim() || null;
     const auctionCity = editState.auctionCity.trim() || null;
-    const auctionDateTime = buildAuctionDateTime(editState.auctionDate, editState.auctionTime);
+    const auctionDateTime = isOnline ? null : buildAuctionDateTime(editState.auctionDate, editState.auctionTime);
     const notes = editState.notes.trim() || null;
     const addedAt = editState.addedAt || item.added_at;
 
@@ -1165,6 +1386,7 @@ const fairCalendarSections = useMemo(() => displaySections
         auction_datetime: auctionDateTime,
         lot_info: editState.lotInfo.trim() || null,
         catalogue_status: editState.catalogueStatus || null,
+        ...(isAuctionItem ? auctionTypeColumns(editState) : {}),
         ...(item.item_type === 'web_link' ? { url } : {}),
       })
       .eq('id', item.id);
@@ -1201,7 +1423,7 @@ const fairCalendarSections = useMemo(() => displaySections
     }
 
     const removedSessionIds = item.sessions
-      .filter((session) => !editState.sessions.some((edited) => edited.id === session.id))
+      .filter((session) => !editedSessions.some((edited) => edited.id === session.id))
       .map((session) => session.id);
     if (removedSessionIds.length > 0) {
       const { error } = await supabase
@@ -1477,10 +1699,12 @@ const fairCalendarSections = useMemo(() => displaySections
     const addedAt = itemForm.addedAt || new Date().toISOString().slice(0, 10);
     const auctionHouse = itemForm.auctionHouse.trim() || null;
     const auctionCity = itemForm.auctionCity.trim() || null;
-    const auctionDateTime = buildAuctionDateTime(itemForm.auctionDate, itemForm.auctionTime);
+    const isOnlineItem = isAuctionItemSection && itemForm.auctionType === 'Online';
+    const auctionDateTime = isOnlineItem ? null : buildAuctionDateTime(itemForm.auctionDate, itemForm.auctionTime);
+    const auctionTypeFields = isAuctionItemSection ? auctionTypeColumns(itemForm) : {};
     const lotInfo = isAuctionItemSection ? itemForm.lotInfo.trim() || null : null;
     const sessionRowsFor = (itemId: string) =>
-      (isAuctionItemSection ? itemForm.sessions : [])
+      (isAuctionItemSection && !isOnlineItem ? itemForm.sessions : [])
         .map((session) => ({
           item_id: itemId,
           session_datetime: buildAuctionDateTime(itemForm.auctionDate, session.time),
@@ -1488,8 +1712,8 @@ const fairCalendarSections = useMemo(() => displaySections
         }))
         .filter((row) => row.session_datetime);
 
-    if (!sectionId) {
-      setErrorMessage('Veuillez sélectionner une section.');
+    if (!sectionId || !futureSections.some((section) => section.id === sectionId)) {
+      setErrorMessage('Please select an upcoming section.');
       setSaving(false);
       return;
     }
@@ -1500,12 +1724,21 @@ const fairCalendarSections = useMemo(() => displaySections
       return;
     }
 
-    if (isAuctionItemSection && itemForm.sessions.length > 0 && !itemForm.auctionDate) {
+    if (isOnlineItem) {
+      const onlineError = validateOnlineDates(itemForm);
+      if (onlineError) {
+        setErrorMessage(onlineError);
+        setSaving(false);
+        return;
+      }
+    }
+
+    if (isAuctionItemSection && !isOnlineItem && itemForm.sessions.length > 0 && !itemForm.auctionDate) {
       setErrorMessage('Enter the sale date before adding sale times.');
       setSaving(false);
       return;
     }
-    if (isAuctionItemSection && itemForm.sessions.some((session) => !session.time)) {
+    if (isAuctionItemSection && !isOnlineItem && itemForm.sessions.some((session) => !session.time)) {
       setErrorMessage('Enter a time for each additional sale time.');
       setSaving(false);
       return;
@@ -1533,6 +1766,7 @@ const fairCalendarSections = useMemo(() => displaySections
         auction_datetime: auctionDateTime,
         lot_info: lotInfo,
         catalogue_status: isAuctionItemSection ? itemForm.catalogueStatus || null : null,
+        ...auctionTypeFields,
       }).select('id').single();
 
       if (error) {
@@ -1565,6 +1799,11 @@ const fairCalendarSections = useMemo(() => displaySections
         documentType: 'market_pdf',
         auctionHouse: '',
         auctionCity: '',
+        auctionType: 'Live',
+        onlineStartDate: '',
+        onlineEndDate: '',
+        onlineStartTime: '',
+        onlineEndTime: '',
         auctionDate: '',
         auctionTime: '',
         lotInfo: '',
@@ -1600,6 +1839,7 @@ const fairCalendarSections = useMemo(() => displaySections
         auction_datetime: auctionDateTime,
         lot_info: lotInfo,
         catalogue_status: isAuctionItemSection ? itemForm.catalogueStatus || null : null,
+        ...auctionTypeFields,
       })
       .select('id')
       .single();
@@ -1683,6 +1923,11 @@ const fairCalendarSections = useMemo(() => displaySections
       documentType: 'market_pdf',
       auctionHouse: '',
       auctionCity: '',
+      auctionType: 'Live',
+      onlineStartDate: '',
+      onlineEndDate: '',
+      onlineStartTime: '',
+      onlineEndTime: '',
       auctionDate: '',
       auctionTime: '',
       lotInfo: '',
@@ -1824,13 +2069,13 @@ const fairCalendarSections = useMemo(() => displaySections
           </div>
 
           <div style={styles.pillRow}>
-            <span className="market-page-count">
-              {viewMode === 'calendar'
-                ? `${calendarSaleCount} sales`
-                : viewMode === 'fairs'
-                  ? `${fairCalendarSections.length} fairs`
-                  : `${displaySections.length} sections`}
-            </span>
+            {viewMode === 'sections' ? null : (
+              <span className="market-page-count">
+                {viewMode === 'calendar'
+                  ? `${calendarSaleCount} sales`
+                  : `${fairCalendarSections.length} fairs`}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setViewMode('sections')}
@@ -2233,23 +2478,25 @@ const fairCalendarSections = useMemo(() => displaySections
                     {isExpanded ? '−' : '+'}
                   </button>
 
-                  <h2 style={styles.sectionTitleText}>{section.title}</h2>
-                  {section.website_url ? (
-                    <a
-                      href={websiteHref(section.website_url)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ color: '#007a5e', textDecoration: 'underline', whiteSpace: 'nowrap' }}
-                    >
-                      Website
-                    </a>
-                  ) : null}
-                </div>
-
-                <div style={{ ...styles.metaRow, marginTop: '8px', paddingLeft: '28px' }}>
-                  <span>{formatDateRange(section.start_date, section.end_date)}</span>
-                  <span>
-                    📁 {section.items.length} ressource{section.items.length > 1 ? 's' : ''}
+                  <h2 style={styles.sectionTitleText}>
+                    {section.website_url ? (
+                      <a
+                        href={websiteHref(section.website_url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#007a5e', textDecoration: 'underline' }}
+                      >
+                        {section.title}
+                      </a>
+                    ) : (
+                      section.title
+                    )}
+                  </h2>
+                  <span style={styles.metaRow}>
+                    <span>{formatDateRange(section.start_date, section.end_date)}</span>
+                    <span>
+                      📁 {section.items.length} ressource{section.items.length > 1 ? 's' : ''}
+                    </span>
                   </span>
                 </div>
 
@@ -2277,6 +2524,7 @@ const fairCalendarSections = useMemo(() => displaySections
         }
         style={{
           ...styles.sortButton,
+          ...styles.sectionSortButton,
           ...(getSectionSortMode(section) === 'auction_datetime_asc'
             ? styles.sortButtonActive
             : {}),
@@ -2296,6 +2544,7 @@ const fairCalendarSections = useMemo(() => displaySections
       }
       style={{
         ...styles.sortButton,
+        ...styles.sectionSortButton,
         ...(getSectionSortMode(section) === 'label_asc'
           ? styles.sortButtonActive
           : {}),
@@ -2314,6 +2563,7 @@ const fairCalendarSections = useMemo(() => displaySections
       }
       style={{
         ...styles.sortButton,
+        ...styles.sectionSortButton,
         ...(getSectionSortMode(section) === 'created_desc'
           ? styles.sortButtonActive
           : {}),
@@ -2329,19 +2579,18 @@ const fairCalendarSections = useMemo(() => displaySections
         type="button"
         onClick={() => startSectionEdit(section)}
         disabled={saving}
-        style={getButtonStyle('secondary', saving)}
+        style={{ ...getButtonStyle('secondary', saving), ...styles.compactButton }}
         aria-label={`Edit ${section.title}`}
       >
-        Edit
+        ✏️
       </button>
-      <button className="action-delete" aria-label="Delete section"
+      <button className="action-delete action-icon-small" aria-label="Delete section"
+        title="Delete section"
         type="button"
         onClick={() => handleDeleteSection(section.id)}
         disabled={saving}
         style={getButtonStyle('danger', saving)}
-      >
-        <span>Section</span>
-      </button>
+      />
     </>
   ) : null}
 </div>
@@ -2473,14 +2722,14 @@ const fairCalendarSections = useMemo(() => displaySections
           ) : null}
 
           {isExpanded ? (
-            <div style={styles.cardBody}>
+            <div style={{ ...styles.cardBody, padding: '8px 14px 10px' }}>
               {section.items.length === 0 ? (
                 <div style={styles.emptyBox}>No resources in this section.</div>
               ) : (
                 <div
                   style={
                     section.category === 'Foire'
-                      ? { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }
+                      ? { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }
                       : styles.itemList
                   }
                 >
@@ -2500,6 +2749,26 @@ const fairCalendarSections = useMemo(() => displaySections
                     const itemLinks = section.auctionFileLinks.filter(link => link.item_id === item.id);
                     const isEditing =
                       editingItemId === item.id && editState?.id === item.id;
+                    const itemActions = (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startInlineEdit(item)}
+                          disabled={saving}
+                          style={{ ...getButtonStyle('secondary', saving), ...styles.compactButton }}
+                          aria-label={`Edit ${item.label}`}
+                        >
+                          ✏️
+                        </button>
+
+                        <button className="action-delete action-icon-small" aria-label="Delete item"
+                          type="button"
+                          onClick={() => handleDeleteItem(item.id)}
+                          disabled={saving}
+                          style={getButtonStyle('danger', saving)}
+                        ></button>
+                      </>
+                    );
 
                     return (
                       <div key={item.id} style={styles.itemCard}>
@@ -2539,11 +2808,12 @@ const fairCalendarSections = useMemo(() => displaySections
                                     {item.label}
                                   </div>
                                 )}
-                              </div>
-
-                              {item.auction_house || item.auction_city || item.auction_datetime || item.lot_info || item.sessions.length > 0 || item.notes ? (
-                                <div style={styles.itemHeaderRow}>
-                                  {saleTimes.map((saleTime) => {
+                                {saleTimes.length === 0 && section.category === 'Ventes aux enchères' && item.auction_type === 'Online' ? (
+                                  <span style={styles.itemMetaText}>
+                                    Online · {formatOnlineRange(item)}
+                                  </span>
+                                ) : null}
+                                {saleTimes.map((saleTime) => {
                                     const outlookUrl = section.category === 'Ventes aux enchères'
                                       ? buildOutlookEventUrl({
                                           title: item.label,
@@ -2555,7 +2825,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                         })
                                       : null;
                                     return (
-                                      <span key={saleTime.id} style={{ ...styles.itemMetaText, display: 'inline-flex', alignItems: 'center', flexBasis: '100%', flexWrap: 'wrap', gap: '6px' }}>
+                                      <span key={saleTime.id} style={{ ...styles.itemMetaText, display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                                         {formatAuctionDateTimeLocal(saleTime.dateTime)}
                                         {saleTime.lotInfo ? ` — ${saleTime.lotInfo}` : ''}
                                         {outlookUrl ? (
@@ -2574,6 +2844,10 @@ const fairCalendarSections = useMemo(() => displaySections
                                       </span>
                                     );
                                   })}
+                              </div>
+
+                              {(section.category !== 'Ventes aux enchères' && (item.auction_house || item.auction_city)) || item.notes ? (
+                                <div style={styles.itemHeaderRow}>
                                   {section.category !== 'Ventes aux enchères' && item.auction_house ? (
                                     <span style={{ ...styles.itemMetaText, color: getAuctionHouseColor(item.auction_house), fontWeight: 700 }}>
                                       {item.auction_house}
@@ -2590,30 +2864,13 @@ const fairCalendarSections = useMemo(() => displaySections
 
                             </div>
 
-                            <div style={styles.rightActions}>
-                              {canEdit ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => startInlineEdit(item)}
-                                    disabled={saving}
-                                    style={getButtonStyle('secondary', saving)}
-                                    aria-label={`Edit ${item.label}`}
-                                  >
-                                    ✏️
-                                  </button>
-
-                                  <button className="action-delete action-icon-only" aria-label="Delete item"
-                                    type="button"
-                                    onClick={() => handleDeleteItem(item.id)}
-                                    disabled={saving}
-                                    style={getButtonStyle('danger', saving)}
-                                  ></button>
-                                </>
-                              ) : null}
-                            </div>
+                            {section.category !== 'Ventes aux enchères' ? (
+                              <div style={{ ...styles.rightActions, alignSelf: 'flex-end' }}>
+                                {canEdit ? itemActions : null}
+                              </div>
+                            ) : null}
                             {section.category === 'Ventes aux enchères' ? (
-                              <div style={{ flex: '1 1 100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 24px' }}>
+                              <div style={{ flex: '1 1 100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 24px', fontSize: '14px' }}>
                                 {(['catalogue', 'result'] as const).map(kind => {
                                   const link = itemLinks.find(entry => entry.kind === kind);
                                   const file = section.auctionFiles.find(entry => entry.id === link?.file_id);
@@ -2626,12 +2883,12 @@ const fairCalendarSections = useMemo(() => displaySections
                                             href={`/api/market/auction-files/${file.id}`}
                                             target="_blank"
                                             rel="noreferrer"
-                                            style={{ ...styles.itemLinkActive, fontSize: '16.2px', fontWeight: 400 }}
+                                            style={{ ...styles.itemLinkActive, fontSize: '14px', fontWeight: 400 }}
                                           >
                                             {label}
                                           </a>
                                           {canEdit ? (
-                                            <button className="action-delete action-icon-only"
+                                            <button className="action-delete action-icon-small"
                                               type="button"
                                               disabled={saving}
                                               onClick={() => void deleteAuctionFile(file)}
@@ -2650,6 +2907,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                               <label
                                                 style={{
                                                   ...getButtonStyle('secondary', saving),
+                                                  ...styles.compactButton,
                                                   cursor: saving ? 'not-allowed' : 'pointer',
                                                 }}
                                                 title={`Upload ${label}`}
@@ -2695,11 +2953,11 @@ const fairCalendarSections = useMemo(() => displaySections
                                   );
                                 })}
                                 {canEdit ? (
-                                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' }}>
+                                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px', fontSize: '14px' }}>
                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                       <label
                                         htmlFor={`catalogue-status-${item.id}`}
-                                        style={{ ...styles.label, marginBottom: 0 }}
+                                        style={{ ...styles.label, marginBottom: 0, fontSize: '14px', fontWeight: 400 }}
                                       >
                                         Catalogue
                                       </label>
@@ -2711,9 +2969,9 @@ const fairCalendarSections = useMemo(() => displaySections
                                           void handleCatalogueStatusChange(item.id, e.target.value)
                                         }
                                         disabled={saving}
-                                        style={{ ...styles.input, width: 'auto', minWidth: '130px' }}
+                                        style={styles.compactSelect}
                                       >
-                                        <option value="">Not specified</option>
+                                        <option value="">?</option>
                                         <option value="Yes">Yes</option>
                                         <option value="No">No</option>
                                         <option value="Received">Received</option>
@@ -2723,7 +2981,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                       <label
                                         htmlFor={`paddle-places-${item.id}`}
-                                        style={{ ...styles.label, marginBottom: 0 }}
+                                        style={{ ...styles.label, marginBottom: 0, fontSize: '14px', fontWeight: 400 }}
                                       >
                                         Paddle/Places
                                       </label>
@@ -2735,14 +2993,15 @@ const fairCalendarSections = useMemo(() => displaySections
                                           void handlePaddlePlacesChange(item.id, e.target.value)
                                         }
                                         disabled={saving}
-                                        style={{ ...styles.input, width: 'auto', minWidth: '130px' }}
+                                        style={styles.compactSelect}
                                       >
-                                        <option value="">Not specified</option>
+                                        <option value="">?</option>
                                         <option value="No">No</option>
                                         <option value="Yes 1">Yes 1</option>
                                         <option value="Yes 2">Yes 2</option>
                                       </select>
                                     </div>
+                                    <div style={styles.rightActions}>{itemActions}</div>
                                   </div>
                                 ) : null}
                               </div>
@@ -2899,6 +3158,86 @@ const fairCalendarSections = useMemo(() => displaySections
                               </div>
                               ) : null}
 
+                              {section.category === 'Ventes aux enchères' ? (
+                                <div>
+                                  <label htmlFor={`item-type-${item.id}`} style={styles.label}>Auction type</label>
+                                  <select
+                                    id={`item-type-${item.id}`}
+                                    value={editState.auctionType}
+                                    onChange={(e) =>
+                                      setEditState((prev) =>
+                                        prev ? { ...prev, auctionType: e.target.value as AuctionType } : prev
+                                      )
+                                    }
+                                    style={styles.input}
+                                  >
+                                    <option value="Live">Live</option>
+                                    <option value="Online">Online</option>
+                                  </select>
+                                </div>
+                              ) : null}
+
+                              {section.category === 'Ventes aux enchères' && editState.auctionType === 'Online' ? (
+                                <div style={twoColumnsResponsiveStyle}>
+                                  <div>
+                                    <label htmlFor={`item-online-start-${item.id}`} style={styles.label}>Start date</label>
+                                    <input
+                                      id={`item-online-start-${item.id}`}
+                                      type="date"
+                                      value={editState.onlineStartDate}
+                                      onChange={(e) =>
+                                        setEditState((prev) =>
+                                          prev ? { ...prev, onlineStartDate: e.target.value } : prev
+                                        )
+                                      }
+                                      style={styles.input}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label htmlFor={`item-online-start-time-${item.id}`} style={styles.label}>Start time (local)</label>
+                                    <input
+                                      id={`item-online-start-time-${item.id}`}
+                                      type="time"
+                                      value={editState.onlineStartTime}
+                                      onChange={(e) =>
+                                        setEditState((prev) =>
+                                          prev ? { ...prev, onlineStartTime: e.target.value } : prev
+                                        )
+                                      }
+                                      style={styles.input}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label htmlFor={`item-online-end-${item.id}`} style={styles.label}>End date</label>
+                                    <input
+                                      id={`item-online-end-${item.id}`}
+                                      type="date"
+                                      value={editState.onlineEndDate}
+                                      min={editState.onlineStartDate || undefined}
+                                      onChange={(e) =>
+                                        setEditState((prev) =>
+                                          prev ? { ...prev, onlineEndDate: e.target.value } : prev
+                                        )
+                                      }
+                                      style={styles.input}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label htmlFor={`item-online-end-time-${item.id}`} style={styles.label}>End time (local)</label>
+                                    <input
+                                      id={`item-online-end-time-${item.id}`}
+                                      type="time"
+                                      value={editState.onlineEndTime}
+                                      onChange={(e) =>
+                                        setEditState((prev) =>
+                                          prev ? { ...prev, onlineEndTime: e.target.value } : prev
+                                        )
+                                      }
+                                      style={styles.input}
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
                               <div style={twoColumnsResponsiveStyle}>
                                 <div>
                                   <label style={styles.label}>Date de vente</label>
@@ -2928,6 +3267,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                   />
                                 </div>
                               </div>
+                              )}
 
                               {section.category === 'Ventes aux enchères' ? (
                                 <>
@@ -2949,6 +3289,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     />
                                   </div>
 
+                                  {editState.auctionType === 'Live' ? (
                                   <AuctionSessionsEditor
                                     sessions={editState.sessions}
                                     onChange={(sessions) =>
@@ -2958,6 +3299,7 @@ const fairCalendarSections = useMemo(() => displaySections
                                     idPrefix={`edit-${item.id}`}
                                     originalSaleDate={parseAuctionDateTimeRaw(item.auction_datetime).auctionDate}
                                   />
+                                  ) : null}
                                 </>
                               ) : null}
 
@@ -3171,7 +3513,7 @@ const fairCalendarSections = useMemo(() => displaySections
                       style={styles.input}
                     >
                       <option value="">Choisir une section</option>
-                      {sections.map((section) => (
+                      {futureSections.map((section) => (
                         <option key={section.id} value={section.id}>
                           {section.title}
                         </option>
@@ -3359,6 +3701,76 @@ const fairCalendarSections = useMemo(() => displaySections
                   </div>
                   ) : null}
 
+                  {isAuctionItemSection ? (
+                    <div>
+                      <label htmlFor="item-auction-type" style={styles.label}>Auction type</label>
+                      <select
+                        id="item-auction-type"
+                        value={itemForm.auctionType}
+                        onChange={(e) =>
+                          setItemForm((prev) => ({ ...prev, auctionType: e.target.value as AuctionType }))
+                        }
+                        style={styles.input}
+                      >
+                        <option value="Live">Live</option>
+                        <option value="Online">Online</option>
+                      </select>
+                    </div>
+                  ) : null}
+
+                  {isAuctionItemSection && itemForm.auctionType === 'Online' ? (
+                    <div style={twoColumnsResponsiveStyle}>
+                      <div>
+                        <label htmlFor="item-online-start" style={styles.label}>Start date</label>
+                        <input
+                          id="item-online-start"
+                          type="date"
+                          value={itemForm.onlineStartDate}
+                          onChange={(e) =>
+                            setItemForm((prev) => ({ ...prev, onlineStartDate: e.target.value }))
+                          }
+                          style={styles.input}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="item-online-start-time" style={styles.label}>Start time (local)</label>
+                        <input
+                          id="item-online-start-time"
+                          type="time"
+                          value={itemForm.onlineStartTime}
+                          onChange={(e) =>
+                            setItemForm((prev) => ({ ...prev, onlineStartTime: e.target.value }))
+                          }
+                          style={styles.input}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="item-online-end" style={styles.label}>End date</label>
+                        <input
+                          id="item-online-end"
+                          type="date"
+                          value={itemForm.onlineEndDate}
+                          min={itemForm.onlineStartDate || undefined}
+                          onChange={(e) =>
+                            setItemForm((prev) => ({ ...prev, onlineEndDate: e.target.value }))
+                          }
+                          style={styles.input}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="item-online-end-time" style={styles.label}>End time (local)</label>
+                        <input
+                          id="item-online-end-time"
+                          type="time"
+                          value={itemForm.onlineEndTime}
+                          onChange={(e) =>
+                            setItemForm((prev) => ({ ...prev, onlineEndTime: e.target.value }))
+                          }
+                          style={styles.input}
+                        />
+                      </div>
+                    </div>
+                  ) : (
                   <div style={twoColumnsResponsiveStyle}>
                     <div>
                       <label htmlFor="item-auction-date" style={styles.label}>Date de vente</label>
@@ -3387,6 +3799,7 @@ const fairCalendarSections = useMemo(() => displaySections
                       />
                     </div>
                   </div>
+                  )}
 
                   {isAuctionItemSection ? (
                     <>
@@ -3406,12 +3819,14 @@ const fairCalendarSections = useMemo(() => displaySections
                         />
                       </div>
 
+                      {itemForm.auctionType === 'Live' ? (
                       <AuctionSessionsEditor
                         sessions={itemForm.sessions}
                         onChange={(sessions) => setItemForm((prev) => ({ ...prev, sessions }))}
                         disabled={saving}
                         idPrefix="new-item"
                       />
+                      ) : null}
                     </>
                   ) : null}
 
@@ -3432,15 +3847,15 @@ const fairCalendarSections = useMemo(() => displaySections
                   <div style={styles.formActionsRight}>
                     <button
                       type="submit"
-                      disabled={saving || sections.length === 0}
-                      style={getButtonStyle('primary', saving || sections.length === 0)}
+                      disabled={saving || futureSections.length === 0}
+                      style={getButtonStyle('primary', saving || futureSections.length === 0)}
                     >
                       <span>+</span>
                       <span>Ajouter la ressource</span>
                     </button>
                   </div>
 
-                  {sections.length === 0 ? <p style={styles.helperText}>Crée d’abord une section avant d’ajouter une ressource.</p> : null}
+                  {futureSections.length === 0 ? <p style={styles.helperText}>No upcoming section is available. Create a section with a future date before adding a resource.</p> : null}
                 </form>
               </div>
             </div>

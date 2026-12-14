@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireRole, requireUser } from '@/lib/apiAuth'
+import { isHeirConditionReportDocumentLabel } from '@/lib/artworkDocumentOrder'
 import { parseTransportInput } from '@/lib/transports'
 
 const EDITOR_ROLES = ['Editor', 'Administrator'] as const
@@ -10,9 +11,10 @@ const TRANSPORT_SELECT = `
   origin_address:contact_addresses!artwork_transports_origin_address_id_fkey(id, label, address, postal_code, city, country),
   destination_address:contact_addresses!artwork_transports_destination_address_id_fkey(id, label, address, postal_code, city, country),
   instruction_date, transport_date, arrival_date, notes, final_invoice_pdf_url, created_at,
-  has_crate, crate_dimensions, is_framed, framed_dimensions, group_leader_id,
+  has_crate, crate_dimensions, is_framed, framed_dimensions, heir_condition_report, group_leader_id,
   artwork:artworks!artwork_transports_artwork_id_fkey(
     id, title, year_execution, year_execution_start, date_acquisition, status, destination_contact_id, destination_address_id,
+    rapport_heritier, rapport_heritier_document_id,
     artist:artists(first_name, last_name),
     buyer:contacts!artworks_buyer_contact_id_fkey(id, company_name, first_name, last_name),
     location:contacts!artworks_location_contact_fkey(id, company_name, first_name, last_name),
@@ -89,6 +91,37 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const heirDocumentIds = [...new Set(
+    (transports.data ?? [])
+      .map((t) => (t.artwork as { rapport_heritier_document_id?: string | null } | null)?.rapport_heritier_document_id)
+      .filter((id): id is string => Boolean(id))
+  )]
+  const heirDocumentUrls: Record<string, string> = {}
+  if (heirDocumentIds.length > 0) {
+    const { data: docs } = await supabase
+      .from('documents')
+      .select('id, url')
+      .in('id', heirDocumentIds)
+    for (const doc of docs ?? []) {
+      if (doc.url) heirDocumentUrls[doc.id] = doc.url
+    }
+  }
+
+  // Like the artwork sheet, fall back to a linked document labelled as the heir condition report.
+  const heirLabelUrls: Record<string, string> = {}
+  if (artworkIds.length > 0) {
+    const { data: docs } = await supabase
+      .from('documents')
+      .select('artwork_id, url, label')
+      .in('document_type', ['onedrive', 'link'])
+      .in('artwork_id', artworkIds)
+    for (const doc of docs ?? []) {
+      if (doc.url && !heirLabelUrls[doc.artwork_id] && isHeirConditionReportDocumentLabel(doc.label)) {
+        heirLabelUrls[doc.artwork_id] = doc.url
+      }
+    }
+  }
+
   // The oldest history entry stems from the artwork proposal; show the acquisition date instead.
   const historyRows = history.data ?? []
   if (artworkId && historyRows.length > 0) {
@@ -103,10 +136,16 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
-    transports: (transports.data ?? []).map((t) => ({
-      ...t,
-      image_url: images[t.artwork_id] ?? null,
-    })),
+    transports: (transports.data ?? []).map((t) => {
+      const heirDocumentId = (t.artwork as { rapport_heritier_document_id?: string | null } | null)
+        ?.rapport_heritier_document_id
+      return {
+        ...t,
+        image_url: images[t.artwork_id] ?? null,
+        heir_condition_report_url:
+          (heirDocumentId ? heirDocumentUrls[heirDocumentId] : null) ?? heirLabelUrls[t.artwork_id] ?? null,
+      }
+    }),
     history: historyRows,
     artworks: artworks.data ?? [],
     contacts: contacts.data ?? [],

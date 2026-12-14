@@ -3,7 +3,142 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-08
+## Latest deployment: 2026-12-12 (Market Live/Online auctions and layout)
+
+- Deployed source: `origin/main` at
+  `c6133c7229fc8ca023d9a086caf9963375793d75`, cloned by the Builder into
+  `/srv/customer/artmuse-staging-20261212-Kq7mXd` (`git rev-parse HEAD`
+  matched). Checks before release under Node 24.14.1: TypeScript and ESLint
+  clean, 120 test files / 1218 tests passed.
+- Content: compact Market layout (Akzidenz Bold titles, 24 px buttons), Market
+  draft cache, future-only section menu sorted by next date, Live/Online
+  auction type with local start/end date and time, chronological sale order,
+  calendar ordered by next sale, Shipments "Condition Report Héritier" field.
+- Database: migrations `20261212190000`, `20261212203000` and
+  `20261212210000` were applied to production before the code, each with the
+  operator's explicit approval. `supabase db push --remote --skip-vault
+  --dry-run` reported the remote database up to date just before the build.
+- Active Manager path: `/artmuse-staging-20261212-Kq7mXd`.
+  Active SSH path: `/srv/customer/artmuse-staging-20261212-Kq7mXd`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261212-hpqfir` (Node 24 release, Next.js 16.4.6).
+- Backup of the previous release (server only, not copied locally or to the
+  share): `/srv/customer/artmuse-backup-20261212b-RktC68/active-release.tar`,
+  1,409,392,640 bytes, SHA256
+  `db5f9ff6f1cb39abc1c4cff882681197514b0632fd6d817f4f3a047fb100c305`,
+  required entries verified.
+- Builder: `STAGING_INSTALL_OK` and `STAGING_BUILD_OK`, automatic reinstallation
+  **No**, wrapper ended with `exit 1`. BUILD_ID `xTqFTyY-qEjhrcyz-Zd2v`,
+  Next.js 16.4.6. `.env.production` copied from the previous release (mode
+  `600`).
+- Switch: build command restored to `true`, path changed, one restart. Node 24
+  unchanged. `/`, `/login` and `www` returned 200, static assets returned 200
+  and the served HTML carried the new BUILD_ID. Signed-in pages were not
+  tested by the assistant; the operator validates them and watches logs for
+  24-48 hours.
+
+## Previous deployment: 2026-12-12 (Node 24 and Next.js 16.4.6)
+
+- Deployed source: `origin/main` at `b339b66` plus commit `613b5ff`
+  (`package.json` and `package-lock.json` only: Next.js and
+  `eslint-config-next` 16.4.6). Source archive
+  `artmuse-node24-613b5ff.tar`, 706 files, SHA256
+  `0228C1E61B7FD3F6B96842728926BB33489842F7E2B3CCFD20FED430866D19CC`,
+  matching locally and on the server. It excludes environment files,
+  dependencies and build output. Pre-release checks under Node 24.14.1:
+  TypeScript passed, ESLint 0 errors / 139 warnings, 118 test files / 1204
+  tests passed. No database migration was required.
+- Active Manager path: `/artmuse-staging-20261212-hpqfir`.
+  Active SSH path: `/srv/customer/artmuse-staging-20261212-hpqfir`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261211-syMzsv` (its `node_modules` was restored from the
+  backup, see the incident below). `/artmuse-staging-20261208-P6FFYL` is also
+  still available.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261212-cxGr6R/active-release.tar`, SHA256
+  `19729f847799f0cc5ce85cd1ef01450f31fb15b584f4f603ee9b412700a6cdc3`.
+  Server, private local copy and company share copy matched. The share keeps
+  the 2026-12-11 and 2026-12-12 backups; older ones were removed.
+- Builder: `npm ci --include=dev` and `npm run build:prod` in the isolated
+  release reported `STAGING_INSTALL_OK` and `STAGING_BUILD_OK`; automatic
+  reinstallation was **No**, the wrapper ended with `exit 1`. BUILD_ID is
+  `8ij3wUr9JwixR3NtnVbEY`, Next.js 16.4.6, with `sharp` and `puppeteer-core`
+  installed. The production `.env.production` was copied (mode `600`) before
+  the build because `NEXT_PUBLIC_*` values are frozen at build time.
+- Switch: build command restored to `true`, execution path changed, one
+  restart through the Manager. Node 24.22.3, `node server.js`, port 3000.
+  `/`, `/login` and `www` returned 200 with `x-powered-by: Next.js`, static
+  assets returned 200 and the served HTML carried the new BUILD_ID.
+- The operator accepted the risk of not testing signed-in pages before the
+  release and confirmed a single combined delivery (Node 24 and Next.js 16.4.6).
+  At the operator's explicit request, the shared Updates page was left
+  unchanged, as an exception to the release-notes checklist. Signed-in checks
+  (sign-in, lists, factsheets, images, Excel, ZIP, PDF, thumbnails, valuation
+  history) and a 24-48 hour log watch remain to be confirmed by the operator.
+- **Incident (about 19 minutes, 17:28 to about 17:47 local time):** changing
+  the Node version in Manager > Advanced > Node.js while the active release was
+  selected made the Manager delete `node_modules` of the **active** release,
+  announce a rebuild and put the site in maintenance. With the build command
+  at `true` nothing was reinstalled and the app stopped with
+  `Cannot find module 'next'`. Recovery: extract only `node_modules` from the
+  backup tar (537 entries). Lesson: before changing the Node version, have a
+  verified backup, expect an interruption, and be ready to restore
+  `node_modules`. Do not cancel-and-retry blindly; the dialog lists the
+  destructive effects.
+- Keep the previous release and backup until the monitoring period ends.
+  Supabase "Automatically expose new tables" on production is a separate
+  change, not part of this deployment.
+
+Never reinstall dependencies or rebuild in an active release directory.
+Preserve the previous release and backup for rollback.
+
+## Older deployment: 2026-12-11
+
+- Deployed source: `main` at `a8be966` with valuation comparison changes
+  from `15561c6`; Node 20 and Next.js 16.2.3 remain in use. The deployed
+  source tree was `26368cbf977a147663e1ce729125a8649136e989`; this
+  post-deployment documentation update is not in the source ZIP.
+- Active Manager path: `/artmuse-staging-20261211-syMzsv`.
+- Active SSH path: `/srv/customer/artmuse-staging-20261211-syMzsv`.
+- Previous Manager path retained for rollback:
+  `/artmuse-staging-20261208-P6FFYL`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261211-bjXFxB/active-release.tar`.
+  Archive readability and all five required entries were checked. The private
+  local copy and company share copy matched server SHA256
+  `680b2022ea235f3fa2b2c17e1a18be6ff6e0a11c4d5398978f069aa7c20d691e`.
+  The share also retains the 2026-12-04 and 2026-12-08 backups; no older
+  backup was removed during this deployment.
+- Source archive: `artmuse-source-20261211.zip`, 537 files, verified on upload
+  with SHA256 `12e9fd8457970cbc9e18099092b713086f05354784dcca7a2b87e69d454f22e9`.
+  It excludes environment files, dependencies and build output.
+- The operator performed Manager, SSH and SFTP steps. The copied environment
+  file matched the previous release and had mode `600`. The isolated candidate
+  retained `workerThreads: true`, `webpackBuildWorker: false` and `cpus: 1`.
+- Builder installation and compilation reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `CANDIDATE_BUILD_CHECK_OK`. Automatic reinstallation
+  was **No**, wrappers ended with `exit 1`, and logs were private. The install
+  reported nine warnings and no errors; the build log had no warning/error
+  matches. BUILD_ID was `CgANDg9NYocmdBh-jvqwy`.
+- No candidate smoke test on port 3001 was run, per standing instruction.
+  At the operator's explicit request, the shared Updates page was left
+  unchanged, as an exception to the release-notes checklist.
+- With explicit operator approval, the build command was restored to `true`,
+  the execution path was switched and the application was restarted once.
+  Node 20, `node server.js` and port 3000 were retained. HTTPS `/login` and
+  the new build manifest returned 200. The operator confirmed startup,
+  sign-in, lists, filters, factsheets, images, valuation history and Excel.
+  For Florac on 2025-08-31, all 66 displayed acquisition dates were on or
+  before the selected date.
+- Release checks: 118 test files / 1204 tests passed with four workers and
+  15-second test timeouts; TypeScript passed and ESLint reported 0 errors /
+  137 warnings. A concurrent initial test run had four timeouts. No database
+  migration was required.
+
+This directory is active production. Never reinstall dependencies or rebuild
+there. Preserve the previous release and backup for rollback.
+
+## Previous deployment: 2026-12-08
 
 - Deployed source: the uncommitted `main` worktree based on `74aaf4c`, including
   latest-value prefilling and thousands separators, as-of valuation/insurance
@@ -55,8 +190,8 @@ through the Manager Builder, followed by a site execution-path switch.
   separately before deployment; restoring the previous release does not
   revert database changes.
 
-This directory is active production. Never reinstall dependencies or rebuild
-there. Preserve the previous release and backup for rollback.
+This directory is retained as the rollback target; do not reinstall or rebuild
+in it.
 
 ## Previous deployment: 2026-12-04
 
@@ -501,6 +636,11 @@ dependencies or rebuild in the active directory listed above.
   (two most recent releases only) so it is covered by the off-site backup.
 - Keep Node upgrades, SSL/DNS changes and Supabase migrations separate.
   File rollback does not reverse database migrations.
+- Changing the Node version in Manager > Advanced > Node.js deletes
+  `node_modules` in the **active** release, may rebuild it and puts the site
+  in maintenance. Take a verified backup first and plan for an interruption;
+  if the app reports `Cannot find module 'next'`, restore only `node_modules`
+  from the backup tar.
 - Use the Node.js SFTP connection shown in the Manager, not the Apache/PHP
   connection. Verify the SSH host key through a trusted source.
 - Do not use `rollback-prod.ps1` for this workflow: it targets the old fixed
@@ -576,6 +716,39 @@ complete disaster-recovery test. Supabase and external document storage need
 their own backups.
 
 ## 2. Prepare a new release
+
+### 2a. Preferred: clone the exact commit through the Builder (validated 2026-12-12)
+
+The repository is public and the server has `git` 2.39.5, so the source can be
+fetched directly from GitHub instead of building, uploading and extracting an
+archive. A throwaway Builder run cloned the repository, checked out a specific
+commit and copied `.env.production` (mode `600`) in under a minute; the
+active site stayed at HTTP 200 and the test directory was deleted afterwards.
+This is validated for the clone step only; the full clone, `npm ci` and
+`npm run build:prod` sequence has not yet been run end to end.
+
+Rules:
+
+- Deploy a full commit SHA that is already on `origin/main`, never a branch name.
+  Record the SHA in the release notes instead of an archive hash.
+- The target directory must be new. Do not run `git pull` in the active release.
+- Keep the build command in the Manager only for the run, then restore it to
+  `true`. Automatic reinstallation must be **No** and the command must end with
+  `exit 1`.
+- If the repository becomes private, add a read-only deploy key or token on the
+  server; never put credentials in the build command or this document.
+
+Build command template (replace the directory name, SHA and active path):
+
+```sh
+(umask 077; R=/srv/customer/artmuse-staging-<date>-<suffix>; git clone --no-checkout https://github.com/LHOOQ1967/ARTWORK-APP.git $R && cd $R && git checkout --detach <full-sha> && git rev-parse HEAD && cp -n <active-release>/.env.production . && npm ci --include=dev --no-audit --no-fund && echo STAGING_INSTALL_OK && npm run build:prod && echo STAGING_BUILD_OK) > $R-build.log 2>&1; exit 1
+```
+
+Then verify `STAGING_INSTALL_OK`, `STAGING_BUILD_OK`, `.next/BUILD_ID` and
+`node_modules/next/package.json`, and continue with sections 4 and 5. Backup
+(section 1), path switch and restart remain manual.
+
+### 2b. Fallback: upload an archive
 
 Create a unique private directory such as
 `/srv/customer/artmuse-staging-<date>-XXXXXX` using `mktemp -d`.

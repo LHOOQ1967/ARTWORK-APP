@@ -717,7 +717,8 @@ export default function ValuationsHistoryPage() {
               <tr key={artwork.id} className="border-b align-top">
                 <td className="p-3">
                   {artwork.image_url ? (
-                    <img src={privateImageUrl(artwork.image_url)} alt={artwork.title ?? 'Artwork'}
+                    <img src={privateImageUrl(artwork.image_url, !print)} alt={artwork.title ?? 'Artwork'}
+                      loading={print ? undefined : 'lazy'} decoding={print ? undefined : 'async'}
                       className="h-[4.32rem] w-[4.32rem] rounded object-contain" />
                   ) : (
                     <div className="flex h-[4.32rem] w-[4.32rem] items-center justify-center rounded bg-gray-100 text-xs text-gray-400">
