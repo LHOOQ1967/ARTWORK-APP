@@ -22,6 +22,8 @@ through the Manager Builder, followed by a site execution-path switch.
   Archive entries were verified and server, private local, and company share
   copies matched SHA256
   `9a59c4217e6c5d2ad266f5ae472ea8b9af9824e03c09ab7827c275c3e665ee90`.
+  With operator approval, the 2026-12-11 share archive was removed; the share
+  retains the 2026-12-12 and 2026-12-14 archives.
 - Local release checks: 120 test files / 1222 tests passed, TypeScript passed,
   and ESLint reported 0 errors / 139 warnings. The local runtime was Node 20;
   the production Builder used the existing Node 24 configuration.
