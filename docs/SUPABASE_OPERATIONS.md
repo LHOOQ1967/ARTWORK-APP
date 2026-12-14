@@ -381,6 +381,23 @@ entered before the time migration need their times completed in edit mode.
 Rollback: drop the columns and restore the previous view definition from
 `20261109120000_add_market_paddle_places.sql` plus later column additions.
 
+### Market gallery category
+
+`20261214170000_add_market_gallery_category.sql` extends the section category
+constraint to accept `Galerie`. Existing `Autre` values are preserved and
+displayed as Museums / Foundations by the matching application update.
+The migration was applied to the linked production project on 2026-12-14 with
+operator approval and `--skip-vault`. The validated constraint and migration
+history were verified, the rollback-only `tests\db\market-auction-files.sql`
+passed, and a dry run showed no pending migrations. An earlier test attempt
+rolled back after an assertion incorrectly counted existing production
+catalogues; the assertion was corrected to check only the test fixture.
+The matching application update still requires deployment to Infomaniak.
+
+Rollback requires first resolving any sections using `Galerie`; the previous
+constraint cannot be restored while those values exist. Preserve those sections
+and obtain approval for their reassignment before applying a corrective migration.
+
 ### Stored artwork thumbnails
 
 Apply `20261025200000_add_stored_artwork_thumbnails.sql` before the matching

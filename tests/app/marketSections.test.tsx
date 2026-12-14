@@ -130,6 +130,94 @@ describe('Art Market section auction fields', () => {
     vi.unstubAllGlobals()
   })
 
+  it('shows section toggles only for resources and styles titles by category', async () => {
+    mocks.sections.push(
+      { ...section('museum', 'Museum section', 'Autre', '2099-12-20'), website_url: 'https://example.com' },
+      section('gallery', 'Gallery section', 'Galerie', '2099-12-21'),
+    )
+    await renderPage()
+
+    const heading = (title: string) => [...container.querySelectorAll('h2')].find((element) => element.textContent === title)!
+    const auction = heading('Auction section')
+    const fair = heading('Fair section')
+    const museum = heading('Museum section')
+    const gallery = heading('Gallery section')
+    expect(container.querySelectorAll('[aria-label="Expand section"]')).toHaveLength(2)
+    expect(museum.parentElement!.querySelector('button')).toBeNull()
+    expect(gallery.parentElement!.querySelector('button')).toBeNull()
+    expect(auction.style.color).toBe('rgb(185, 28, 28)')
+    expect(fair.style.color).toBe('rgb(29, 78, 216)')
+    expect(museum.style.color).toBe('rgb(21, 128, 61)')
+    expect(museum.querySelector('a')!.style.color).toBe('inherit')
+    expect(gallery.style.color).toBe('rgb(15, 23, 42)')
+    const date = auction.nextElementSibling as HTMLElement
+    expect(date.style.fontSize).toBe(auction.style.fontSize)
+    expect(date.style.fontWeight).toBe('400')
+    expect(date.nextElementSibling?.getAttribute('aria-label')).toBe('Expand section')
+    expect(auction.parentElement!.textContent).not.toMatch(/resources?|ressources?|📁/i)
+    await act(async () => auction.parentElement!.querySelector('button')!.click())
+    expect(container.textContent).toContain('Auction lot')
+  })
+
+  it('shows sorting controls only for the expanded section', async () => {
+    mocks.sections.push(section('empty', 'Empty section', 'Foire', '2099-12-20'))
+    await renderPage()
+
+    const header = (title: string) => [...container.querySelectorAll('h2')]
+      .find((element) => element.textContent === title)!.parentElement!.parentElement!.parentElement!
+    const buttons = (title: string) => [...header(title).querySelectorAll('button')].map((button) => button.textContent)
+    expect(buttons('Auction section')).not.toContain('Sale Date')
+    expect(buttons('Fair section')).not.toContain('Alpha')
+    expect(buttons('Empty section')).not.toContain('Creation')
+    expect(header('Auction section').querySelector('[aria-label="Edit Auction section"]')).not.toBeNull()
+
+    await act(async () => header('Auction section').querySelector<HTMLButtonElement>('[aria-label="Expand section"]')!.click())
+    expect(buttons('Auction section')).toEqual(expect.arrayContaining(['Sale Date', 'Alpha', 'Creation']))
+    expect(buttons('Fair section')).not.toContain('Alpha')
+
+    await act(async () => header('Fair section').querySelector<HTMLButtonElement>('[aria-label="Expand section"]')!.click())
+    expect(buttons('Fair section')).toEqual(expect.arrayContaining(['Alpha', 'Creation']))
+    expect(buttons('Fair section')).not.toContain('Sale Date')
+    await act(async () => header('Auction section').querySelector<HTMLButtonElement>('[aria-label="Collapse section"]')!.click())
+    expect(buttons('Auction section')).not.toContain('Sale Date')
+    expect(buttons('Auction section')).not.toContain('Alpha')
+    expect(buttons('Fair section')).toContain('Alpha')
+  })
+
+  it('offers the renamed category and saves galleries in create and edit forms', async () => {
+    mocks.sections.push(section('museum', 'Museum section', 'Autre', '2099-12-20'))
+    await renderPage()
+    const createCategory = container.querySelector<HTMLSelectElement>('#section-category')!
+    expect([...createCategory.options].map((option) => [option.value, option.textContent])).toEqual([
+      ['Foire', 'Fair'],
+      ['Ventes aux enchères', 'Auction'],
+      ['Autre', 'Museums / Foundations'],
+      ['Galerie', 'Gallery'],
+    ])
+    await setInputValue(container.querySelector<HTMLInputElement>('#section-title')!, 'New gallery')
+    await act(async () => {
+      createCategory.value = 'Galerie'
+      createCategory.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => createCategory.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(mocks.writes).toContainEqual(expect.objectContaining({
+      table: 'market_sections', operation: 'insert', values: expect.objectContaining({ category: 'Galerie' }),
+    }))
+
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit Museum section"]')!.click())
+    const editCategory = container.querySelector<HTMLSelectElement>('#section-category-museum')!
+    expect(editCategory.value).toBe('Autre')
+    expect(editCategory.selectedOptions[0].textContent).toBe('Museums / Foundations')
+    await act(async () => {
+      editCategory.value = 'Galerie'
+      editCategory.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => editCategory.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(mocks.writes).toContainEqual(expect.objectContaining({
+      table: 'market_sections', operation: 'update', values: expect.objectContaining({ category: 'Galerie' }),
+    }))
+  })
+
   it('only shows Catalogue and Paddle/Places for auction sections in calendar and section views', async () => {
     await renderPage()
 
@@ -145,7 +233,7 @@ describe('Art Market section auction fields', () => {
     expect(container.querySelector('[aria-label="Paddle/Places for Fair resource"]')).toBeNull()
 
     await act(async () => sectionsButton.click())
-    const expandButtons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]')
+    const expandButtons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]')
     await act(async () => expandButtons.forEach((button) => button.click()))
 
     expect(container.querySelectorAll('[aria-label^="Catalogue status for"]')).toHaveLength(1)
@@ -190,6 +278,33 @@ describe('Art Market section auction fields', () => {
     const hidePastButton = container.querySelector<HTMLButtonElement>('button[aria-label="Hide past sections"]')!
     await act(async () => hidePastButton.click())
     expect(sectionTitles()).not.toContain('Past section')
+  })
+
+  it('groups future sections by start month and year, with unknown dates last', async () => {
+    mocks.sections = [
+      section('jan', 'January event', 'Foire', '2100-01-03'),
+      section('dec2', 'Second December event', 'Foire', '2099-12-20'),
+      { ...section('unknown', 'Unknown start event', 'Autre', '2099-11-01'), start_date: null },
+      section('dec1', 'First December event', 'Foire', '2099-12-01'),
+      { ...section('ongoing', 'Ongoing event', 'Foire', '2000-02-01'), end_date: '2099-12-31' },
+      section('past', 'Past event', 'Foire', '2000-03-01'),
+    ]
+    await renderPage()
+
+    const headings = () => [...container.querySelectorAll('h2, h3')].map((heading) => heading.textContent)
+    const visible = headings()
+    expect(visible.indexOf('Future')).toBeLessThan(visible.indexOf('February 2000'))
+    expect(visible.indexOf('February 2000')).toBeLessThan(visible.indexOf('Ongoing event'))
+    expect(visible.indexOf('December 2099')).toBeLessThan(visible.indexOf('First December event'))
+    expect(visible.indexOf('First December event')).toBeLessThan(visible.indexOf('Second December event'))
+    expect(visible.filter((heading) => heading === 'December 2099')).toHaveLength(1)
+    expect(visible.indexOf('Second December event')).toBeLessThan(visible.indexOf('January 2100'))
+    expect(visible.indexOf('January 2100')).toBeLessThan(visible.indexOf('January event'))
+    expect(visible.indexOf('January event')).toBeLessThan(visible.indexOf('Start date not specified'))
+    expect(visible.indexOf('Start date not specified')).toBeLessThan(visible.indexOf('Unknown start event'))
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Show past sections"]')!.click())
+    expect(headings()).toContain('Past event')
+    expect(headings()).not.toContain('March 2000')
   })
 
   it('orders calendar sections by their nearest upcoming sale', async () => {
@@ -264,7 +379,7 @@ describe('Art Market section auction fields', () => {
     mocks.items = [{ ...item('auction-item', 'auction', 'Auction lot'), auction_house: "Christie's", auction_city: 'Paris', lot_info: 'Lots 1–40' }]
     mocks.sessions = [{ id: 'sess-1', item_id: 'auction-item', session_datetime: '2099-12-01T15:30:00', lot_info: 'Lots 41–70' }]
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     const title = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Auction lot')!
     expect([...title.parentElement!.children].map((element) => element.textContent).slice(0, 3)).toEqual(["Christie's", 'Paris:', 'Auction lot'])
     const links = [...container.querySelectorAll<HTMLAnchorElement>('a[aria-label^="Create an Outlook meeting for Auction lot at"]')]
@@ -287,7 +402,7 @@ describe('Art Market section auction fields', () => {
   it('does not add a city separator when the city is missing', async () => {
     mocks.items = [{ ...item('auction-item', 'auction', 'Auction lot'), auction_house: "Christie's", auction_city: null }]
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     const title = [...container.querySelectorAll('a')].find((link) => link.textContent === 'Auction lot')!
     expect([...title.parentElement!.children].map((element) => element.textContent).slice(0, 2)).toEqual(["Christie's", 'Auction lot'])
   })
@@ -298,7 +413,7 @@ describe('Art Market section auction fields', () => {
       { id: 'legacy', item_id: 'auction-item', session_datetime: '2099-12-02T10:00:00', lot_info: 'Old lots' },
     ]
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Edit Auction lot"]')!.click())
     expect(container.textContent).toContain('Previously saved sale times on a different date keep their original date.')
     const dateLabel = [...container.querySelectorAll('label')].find((label) => label.textContent === 'Date de vente')!
@@ -320,7 +435,7 @@ describe('Art Market section auction fields', () => {
     mocks.sessionWriteError = { message: 'Save failed' }
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Edit Auction lot"]')!.click())
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Remove additional sale time 2"]')!.click())
     await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Save')!.click())
@@ -423,7 +538,7 @@ describe('Art Market section auction fields', () => {
       online_end_time: '18:30:00',
     }]
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     expect(container.textContent).toMatch(/Online · .*10:00 – .*18:30 \(heure locale\)/)
   })
 
@@ -439,7 +554,7 @@ describe('Art Market section auction fields', () => {
       dated('undated', 'Undated sale', {}),
     ]
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     const order = ['Old sale', 'Recent sale', 'Online sale', 'Far sale', 'Undated sale']
     const text = container.textContent!
     const positions = order.map((label) => text.indexOf(label))
@@ -475,7 +590,7 @@ describe('Art Market section auction fields', () => {
       { item_id: 'auction-item', section_id: 'auction', kind: 'result', file_id: 'result' },
     ]
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     expect(container.querySelector('a[href="/api/market/auction-files/cat"]')?.textContent).toBe('Catalogue PDF')
     expect(container.querySelector('a[href="/api/market/auction-files/result"]')?.textContent).toBe('Result PDF')
     // Items that already have a file no longer offer an Upload control.
@@ -501,7 +616,7 @@ describe('Art Market section auction fields', () => {
       item_id: itemId, section_id: 'auction', kind: 'catalogue', file_id: 'cat',
     }))
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     expect(container.querySelector('[aria-label="Upload Catalogue PDF for Auction lot"]')).toBeNull()
     expect(container.querySelector('[aria-label="Upload Catalogue PDF for Second lot"]')).toBeNull()
     expect(container.querySelector('[aria-label="Upload Result PDF for Auction lot"]')).not.toBeNull()
@@ -510,7 +625,7 @@ describe('Art Market section auction fields', () => {
     root = createRoot(container)
     mocks.role = 'Viewer'
     await renderPage()
-    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Déplier la section"]').forEach(button => button.click()))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand section"]').forEach(button => button.click()))
     expect(container.querySelector('a[href="/api/market/auction-files/cat"]')).not.toBeNull()
     expect(container.querySelector('[aria-label="Upload Result PDF for Auction lot"]')).toBeNull()
   })

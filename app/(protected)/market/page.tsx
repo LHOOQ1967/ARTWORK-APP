@@ -10,7 +10,14 @@ import { supabase } from '@/lib/supabaseBrowser';
 
 type ProfileRole = 'Administrator' | 'Editor' | 'Viewer' | null;
 
-type MarketCategory = 'Foire' | 'Ventes aux enchères' | 'Autre';
+type MarketCategory = 'Foire' | 'Ventes aux enchères' | 'Autre' | 'Galerie';
+
+const CATEGORY_COLORS: Record<MarketCategory, string> = {
+  Foire: '#1d4ed8',
+  'Ventes aux enchères': '#b91c1c',
+  Autre: '#15803d',
+  Galerie: '#0f172a',
+};
 
 type MarketItemType = 'web_link' | 'document';
 type CatalogueStatus = 'Yes' | 'No' | 'Received' | 'Printed';
@@ -198,10 +205,16 @@ function formatDate(date?: string | null) {
 }
 
 function formatDateRange(start?: string | null, end?: string | null) {
-  if (!start && !end) return 'Dates non précisées';
+  if (!start && !end) return 'Dates not specified';
   if (start && end) return `${formatDate(start)} – ${formatDate(end)}`;
-  if (start) return `Dès ${formatDate(start)}`;
-  return `Jusqu’au ${formatDate(end)}`;
+  if (start) return `From ${formatDate(start)}`;
+  return `Until ${formatDate(end)}`;
+}
+
+function formatStartMonth(date: string | null) {
+  if (!date) return 'Start date not specified';
+  return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(`${date}T00:00:00Z`));
 }
 
 function getLocalDateKey(date: Date) {
@@ -756,8 +769,8 @@ const styles: Record<string, CSSProperties> = {
     flexWrap: 'wrap',
     gap: '12px',
     color: '#334155',
-    fontSize: '12.8px',
-    fontWeight: 500,
+    fontSize: '16px',
+    fontWeight: 400,
   },
   noteText: {
     margin: 0,
@@ -2403,7 +2416,10 @@ const fairCalendarSections = useMemo(() => displaySections
       const startsPeriod =
         index === 0 ||
         isPastSection(displaySections[index - 1], todayDate) !== sectionIsPast;
-      const isExpanded = expandedSections[section.id] ?? false;
+      const isExpanded = section.items.length > 0 && (expandedSections[section.id] ?? false);
+      const startMonth = section.start_date?.slice(0, 7) ?? null;
+      const previousStartMonth = displaySections[index - 1]?.start_date?.slice(0, 7) ?? null;
+      const startsMonth = !sectionIsPast && (startsPeriod || startMonth !== previousStartMonth);
 
       const periodSeparator = startsPeriod && sectionIsPast ? (
         <div
@@ -2464,27 +2480,23 @@ const fairCalendarSections = useMemo(() => displaySections
         <Fragment key={section.id}>
         {periodSeparator}
         {periodHeading}
+        {startsMonth ? (
+          <h3 style={{ margin: '12px 0 2px', fontSize: '18px', fontWeight: 700 }}>
+            {formatStartMonth(section.start_date)}
+          </h3>
+        ) : null}
         <div style={{ ...styles.card, background: '#f5f6f5' }}>
           <div style={{ ...styles.cardHeader, background: '#f5f6f5' }}>
             <div style={styles.sectionHeaderRow}>
               <div style={{ minWidth: 0 }}>
                 <div style={styles.sectionTitleRow}>
-                  <button
-                    type="button"
-                    onClick={() => toggleSection(section.id)}
-                    style={styles.toggleButton}
-                    aria-label={isExpanded ? 'Replier la section' : 'Déplier la section'}
-                  >
-                    {isExpanded ? '−' : '+'}
-                  </button>
-
-                  <h2 style={styles.sectionTitleText}>
+                  <h2 style={{ ...styles.sectionTitleText, color: CATEGORY_COLORS[section.category] }}>
                     {section.website_url ? (
                       <a
                         href={websiteHref(section.website_url)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{ color: '#007a5e', textDecoration: 'underline' }}
+                        style={{ color: 'inherit', textDecoration: 'underline' }}
                       >
                         {section.title}
                       </a>
@@ -2494,10 +2506,18 @@ const fairCalendarSections = useMemo(() => displaySections
                   </h2>
                   <span style={styles.metaRow}>
                     <span>{formatDateRange(section.start_date, section.end_date)}</span>
-                    <span>
-                      📁 {section.items.length} ressource{section.items.length > 1 ? 's' : ''}
-                    </span>
                   </span>
+                  {section.items.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleSection(section.id)}
+                      style={styles.toggleButton}
+                      aria-expanded={isExpanded}
+                      aria-label={isExpanded ? 'Collapse section' : 'Expand section'}
+                    >
+                      {isExpanded ? '−' : '+'}
+                    </button>
+                  ) : null}
                 </div>
 
                 {section.notes ? (
@@ -2512,7 +2532,7 @@ const fairCalendarSections = useMemo(() => displaySections
 
 
 
-  <div style={styles.sortButtonsContainer}>
+  {isExpanded ? <div style={styles.sortButtonsContainer}>
     {section.category === 'Ventes aux enchères' && (
       <button
         type="button"
@@ -2569,9 +2589,9 @@ const fairCalendarSections = useMemo(() => displaySections
           : {}),
       }}
     >
-      Création
+      Creation
     </button>
-  </div>
+  </div> : null}
 
   {canEdit ? (
     <>
@@ -2634,7 +2654,8 @@ const fairCalendarSections = useMemo(() => displaySections
                     >
                       <option value="Foire">Fair</option>
                       <option value="Ventes aux enchères">Auction</option>
-                      <option value="Autre">Other</option>
+                      <option value="Autre">Museums / Foundations</option>
+                      <option value="Galerie">Gallery</option>
                     </select>
                   </div>
 
@@ -3405,17 +3426,19 @@ const fairCalendarSections = useMemo(() => displaySections
                   </div>
 
                   <div>
-                    <label style={styles.label}>Catégorie</label>
+                    <label htmlFor="section-category" style={styles.label}>Category</label>
                     <select
+                      id="section-category"
                       value={sectionForm.category}
                       onChange={(e) =>
                         setSectionForm((prev) => ({ ...prev, category: e.target.value as MarketCategory }))
                       }
                       style={styles.input}
                     >
-                      <option value="Foire">Foire</option>
-                      <option value="Ventes aux enchères">Ventes aux enchères</option>
-                      <option value="Autre">Autre</option>
+                      <option value="Foire">Fair</option>
+                      <option value="Ventes aux enchères">Auction</option>
+                      <option value="Autre">Museums / Foundations</option>
+                      <option value="Galerie">Gallery</option>
                     </select>
                   </div>
 
