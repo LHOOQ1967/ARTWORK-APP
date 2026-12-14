@@ -3,7 +3,36 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-12 (Market Live/Online auctions and layout)
+## Latest deployment: 2026-12-14 (Market categories and layout)
+
+- Deployed source: `origin/main` commit
+  `e3015709f0533b2bd674607cb7f98f2c1af04614`, cloned and built in
+  `/srv/customer/artmuse-staging-20261214-market-e301570`. The Builder reported
+  `STAGING_INSTALL_OK`, `STAGING_BUILD_OK` and `CANDIDATE_BUILD_CHECK_OK`.
+  Automatic reinstallation was **No**, and the wrapper ended with `exit 1`.
+- Market: Future sections grouped by start month and year, category colors,
+  Museums / Foundations and Gallery categories, resource expansion after
+  the dates, and sorting controls shown when expanded.
+- The Gallery migration was applied separately to Supabase production before
+  deployment. A pre-release dry run reported no pending migrations.
+- Active Manager path: `/artmuse-staging-20261214-market-e301570`.
+  Previous Manager path retained for rollback: `/artmuse-staging-20261212-Kq7mXd`.
+- Previous release backup:
+  `/srv/customer/artmuse-backup-20261214-ZNkMAe/active-release.tar`.
+  Archive entries were verified and server, private local, and company share
+  copies matched SHA256
+  `9a59c4217e6c5d2ad266f5ae472ea8b9af9824e03c09ab7827c275c3e665ee90`.
+- Local release checks: 120 test files / 1222 tests passed, TypeScript passed,
+  and ESLint reported 0 errors / 139 warnings. The local runtime was Node 20;
+  the production Builder used the existing Node 24 configuration.
+- The operator confirmed the Updates checklist, restored the build command to
+  `true`, switched the path and restarted once. No candidate port 3001 test
+  was run. HTTPS login on both domains and the new build manifest returned 200;
+  served HTML contained BUILD_ID `jJ04O8Kh6nvgfc58u6VYy`. The operator
+  confirmed connected checks and startup logs were satisfactory.
+- Keep the previous release and backup while monitoring logs for 24-48 hours.
+
+## Previous deployment: 2026-12-12 (Market Live/Online auctions and layout)
 
 - Deployed source: `origin/main` at
   `c6133c7229fc8ca023d9a086caf9963375793d75`, cloned by the Builder into
@@ -721,11 +750,8 @@ their own backups.
 
 The repository is public and the server has `git` 2.39.5, so the source can be
 fetched directly from GitHub instead of building, uploading and extracting an
-archive. A throwaway Builder run cloned the repository, checked out a specific
-commit and copied `.env.production` (mode `600`) in under a minute; the
-active site stayed at HTTP 200 and the test directory was deleted afterwards.
-This is validated for the clone step only; the full clone, `npm ci` and
-`npm run build:prod` sequence has not yet been run end to end.
+archive. The full clone, `npm ci` and `npm run build:prod` sequence was
+validated for the 2026-12-14 production release.
 
 Rules:
 
@@ -741,7 +767,7 @@ Rules:
 Build command template (replace the directory name, SHA and active path):
 
 ```sh
-(umask 077; R=/srv/customer/artmuse-staging-<date>-<suffix>; git clone --no-checkout https://github.com/LHOOQ1967/ARTWORK-APP.git $R && cd $R && git checkout --detach <full-sha> && git rev-parse HEAD && cp -n <active-release>/.env.production . && npm ci --include=dev --no-audit --no-fund && echo STAGING_INSTALL_OK && npm run build:prod && echo STAGING_BUILD_OK) > $R-build.log 2>&1; exit 1
+umask 077; R=/srv/customer/artmuse-staging-<date>-<suffix>; [ ! -e "$R" ] && [ ! -e "${R}-build.log" ] && (git clone --no-checkout https://github.com/LHOOQ1967/ARTWORK-APP.git "$R" && cd "$R" && git checkout --detach <full-sha> && [ "$(git rev-parse HEAD)" = <full-sha> ] && cp -n <active-release>/.env.production . && chmod 600 .env.production && npm ci --include=dev --no-audit --no-fund && echo STAGING_INSTALL_OK && npm run build:prod && echo STAGING_BUILD_OK && test -s .next/BUILD_ID && test -f node_modules/next/package.json && echo CANDIDATE_BUILD_CHECK_OK) > "${R}-build.log" 2>&1; exit 1
 ```
 
 Then verify `STAGING_INSTALL_OK`, `STAGING_BUILD_OK`, `.next/BUILD_ID` and

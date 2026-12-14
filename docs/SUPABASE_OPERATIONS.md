@@ -392,7 +392,7 @@ history were verified, the rollback-only `tests\db\market-auction-files.sql`
 passed, and a dry run showed no pending migrations. An earlier test attempt
 rolled back after an assertion incorrectly counted existing production
 catalogues; the assertion was corrected to check only the test fixture.
-The matching application update still requires deployment to Infomaniak.
+The matching application update was deployed to Infomaniak on 2026-12-14.
 
 Rollback requires first resolving any sections using `Galerie`; the previous
 constraint cannot be restored while those values exist. Preserve those sections
