@@ -1514,6 +1514,62 @@ steps: create the test-project environment file, create fictional data,
 enable the test project's Data API, then validate application workflows
 under Node 24 before planning the production runtime upgrade.
 
+On 12 December 2026, the merged `deploy/node24-test` branch (commit
+`9cb0cf4`: Next.js 16.4.6 plus the day's production `main`; local Node 24.14.1
+checks passed: type check, lint, 1204 tests and a production build) was
+deployed again to the same isolated test hosting. The `git archive` zip
+(SHA-256 `540f1fe0d0fdedb847d24d3fc1e4015719166a1057acb871e862faacfb4ceda0`)
+was uploaded by SFTP, verified and extracted into
+`/srv/customer/node24-staging-20261212-PqRErW`, then built by the Builder with
+placeholder Supabase values on server Node 24.22.3 (`NODE24_BUILD_OK`,
+`.next/BUILD_ID` present, Next.js 16.4.6, no build errors). The Builder
+command was restored to `true`, the site location was switched to
+`/node24-staging-20261212-PqRErW` and the application was started once. The
+log reported `Server ready on port 3000`; HTTPS `/login` and `/` returned 200
+with Next.js headers and the nine static assets referenced by `/login`
+returned 200. The previous test release (`/sites/node24-test.bfas.ch`, 29
+November) is kept for rollback. At that stage the test site held placeholder
+values only and was not connected to any Supabase project; production was not
+touched.
+
+Later on 12 December 2026, with explicit approval, the test site was
+connected to the test project `sontvcvvtftvivysiccg` and the project's Data
+API was enabled; this supersedes the earlier "keep the Data API disabled"
+notes below. The seven December migrations were already applied to the test
+project and its transactional role and RLS tests had passed, with fixtures
+rolled back. The `.env.production` of the active test release was completed
+on the server by the operator (mode 600, never printed) with the test
+project's URL, anon key and service role key; only lengths, prefixes and the
+`ref` and `role` claims were checked, and both keys belong to the test
+project. `PRINT_SECRET` stays a placeholder and no Azure Vision key is set.
+Because `NEXT_PUBLIC_*` values are inlined at build time, the release was
+rebuilt through the Builder (`NODE24_BUILD_OK`, no errors), the application
+was restarted once (`Server ready on port 3000`), HTTPS `/login` and `/`
+returned 200 and the Builder command was restored to `true`.
+
+A read-only privilege audit of the test project's `public` schema found
+`anon` without any table privilege and without `SECURITY DEFINER` execute
+rights, `authenticated` limited to `SELECT`, `INSERT`, `UPDATE` and `DELETE`
+on 64 of 66 tables (no `TRUNCATE`), `service_role` with full privileges, and
+RLS enabled on all 66 tables. The two tables without `authenticated` access
+(`artwork_buyer_events`, `artwork_thumbnail_cleanup`) have RLS but no policy
+and are reachable only through the service role. The Data API settings page
+shows 0 of 66 tables exposed while those table privileges exist; the
+"Automatically expose new tables" setting was left enabled and should be
+disabled for production. No privilege was changed.
+
+The test project held no application data (one auth user, its profile and no
+artworks). Fictional data was added: the existing profile `user@test.ch` was
+set to `Administrator`, plus two artists and three artworks marked
+`[TEST]`. The application login only offers Microsoft and Google, which stay
+disabled on the test project, so the email test user cannot sign in through
+the interface and authenticated workflows were not exercised. Without a
+session, `/artworks`, `/artists` and `/valuations/history` redirect to
+`/login`, a protected API route (`/api/commissions`) returns 401, and "Sign in with Google" reaches
+the test project's `/auth/v1/authorize`, which answers that the provider is
+not enabled. Authenticated validation would need a dedicated test OAuth
+application or a locally generated test session, each a separate approval.
+
 #### Pending migrations on the test project
 
 Production `main` keeps advancing while the Node 24 test is prepared, so
