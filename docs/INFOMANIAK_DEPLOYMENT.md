@@ -3,7 +3,42 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-14 (Market categories and layout)
+## Latest deployment: 2026-12-15 (Pending invoice destination)
+
+- Deployed source: `origin/main` commit
+  `c5d0e6e0c894bd8af169d4cdb04fb7692540e2a6`. Acquired artworks whose buyer
+  is cleared now enter the pending-invoice queue and home-page count, without
+  a seven-day cutoff. Non-acquired artworks without a buyer stay excluded.
+- Active Manager path: `/artmuse-staging-20261215-invoice-c5d0e6e`.
+  Previous path retained for rollback:
+  `/artmuse-staging-20261214-market-e301570`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261215-ght0Gv/active-release.tar`,
+  1,433,415,680 bytes. Archive readability and all five required entries
+  were checked. Server, private local and company-share copies matched SHA256
+  `0ca20398921b09b5d320ffb7beaf8553af0d25c3b021928138872799422406d9`.
+  With operator approval, only the 2026-12-12 share archive was removed;
+  the share retains the 2026-12-14 and 2026-12-15 backups.
+- Ten targeted regression tests and TypeScript passed in an isolated checkout.
+  The Builder verified the exact source SHA and reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `CANDIDATE_BUILD_CHECK_OK`. No error matches were
+  found; npm reported dependency deprecation and install-script warnings.
+  The copied environment matched the previous release and had mode `600`.
+  Automatic reinstallation was **No** and the wrapper ended with `exit 1`.
+- Node 24, `node server.js` and port 3000 were retained; build command restored
+  to `true`. A missing final `e` in the initially entered Manager path caused
+  a temporary maintenance page (HTTP 200). Correcting the path and restarting
+  restored the application. Check the full path and actual response content,
+  not only the HTTP status.
+- HTTPS login on both domains serves BUILD_ID `DJyIy0R1fKCnsagZRPiLA`;
+  its build manifest, CSS and JavaScript returned 200 with correct content
+  types. The operator confirmed normal startup logs and Robert Morris's
+  artwork appearing in the pending-invoice section.
+- No database migration or candidate port 3001 test was run. At the operator's
+  explicit request, the shared Updates page was left unchanged. Retain the
+  previous release and backup while monitoring logs for 24-48 hours.
+
+## Previous deployment: 2026-12-14 (Market categories and layout)
 
 - Deployed source: `origin/main` commit
   `e3015709f0533b2bd674607cb7f98f2c1af04614`, cloned and built in
