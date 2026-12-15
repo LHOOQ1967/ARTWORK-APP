@@ -59,6 +59,13 @@ SharePoint documents are streamed directly from the authenticated ArtMuse endpoi
 with an inline disposition. There is no automatic preview-page redirect, so
 reverse-proxy internal addresses such as `localhost:3000` are not sent to the browser.
 
+## Latest updates
+
+**Awaiting invoice destination** includes acquired artworks with no buyer,
+including after a buyer is cleared, and artworks assigned to the pending-invoice
+placeholder buyer. This queue has no seven-day cutoff and uses the same criteria
+as the home-page notification. Non-acquired artworks without a buyer are excluded.
+
 ## Roles
 
 | Role | Access |

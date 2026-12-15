@@ -6,7 +6,10 @@ import { supabase } from '@/lib/supabaseBrowser'
 import { useSessionProfile } from '@/contexts/SessionContext'
 import { useClientFilter } from '@/contexts/ClientFilterContext'
 import ArtworkListUpdated from '@/components/artwork/ArtworkListUpdated'
-import { PENDING_INVOICE_BUYER_ID } from '@/lib/pendingInvoiceDestination'
+import {
+  isPendingInvoiceDestination,
+  PENDING_INVOICE_DESTINATION_FILTER,
+} from '@/lib/pendingInvoiceDestination'
 import type { ArtworkListItem } from '@/app/(protected)/types/artwork'
 
 type UpdatedArtworkItem = ArtworkListItem & {
@@ -71,7 +74,6 @@ type AcquisitionEvent = {
   created_at: string
 }
 
-const SPECIAL_BUYER_ID = PENDING_INVOICE_BUYER_ID
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
 
 function getUpdatedMs(item: UpdatedArtworkItem): number {
@@ -269,7 +271,7 @@ export default function ArtworksUpdatedPage() {
           `updated_at.gte.${acquisitionThreshold}`,
           `last_changed_at.gte.${acquisitionThreshold}`,
           `created_at.gte.${acquisitionThreshold}`,
-          `buyer_contact_id.eq.${SPECIAL_BUYER_ID}`,
+          PENDING_INVOICE_DESTINATION_FILTER,
         ]
         if (recentlyAcquiredIds.length > 0) {
           orFilters.push(`id.in.(${recentlyAcquiredIds.join(',')})`)
@@ -352,13 +354,13 @@ export default function ArtworksUpdatedPage() {
 
   const specialBuyerArtworks = useMemo(() => {
     return artworks
-      .filter((a) => a.buyer_id === SPECIAL_BUYER_ID)
+      .filter(isPendingInvoiceDestination)
       .sort((a, b) => getUpdatedMs(b) - getUpdatedMs(a))
   }, [artworks])
 
   // ✅ On retire les artworks de la section spéciale
   const latestUpdatesBase = useMemo(() => {
-    return artworks.filter((a) => a.buyer_id !== SPECIAL_BUYER_ID)
+    return artworks.filter((a) => !isPendingInvoiceDestination(a))
   }, [artworks])
 
   const recentAcquisitionMsByArtworkId = useMemo(() => {
@@ -500,7 +502,7 @@ const nonCreatedUpdates = useMemo(() => {
 
         <section className="updated-attention-card">
           <div className="updated-attention-copy">
-            <h2>En attente de destination de factures</h2>
+            <h2>Awaiting invoice destination</h2>
           </div>
 
           {specialBuyerArtworks.length > 0 ? (
@@ -509,7 +511,7 @@ const nonCreatedUpdates = useMemo(() => {
             </div>
           ) : (
             <div className="updated-empty-state">
-              Aucun artwork en attente de destination de factures.
+              No artworks awaiting invoice destination.
             </div>
           )}
         </section>
