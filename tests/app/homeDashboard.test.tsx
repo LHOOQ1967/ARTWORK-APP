@@ -53,6 +53,11 @@ describe('home dashboard layout', () => {
     expect(section?.querySelector('a[href="/updates"]')?.textContent).toContain('Updates')
   })
 
+  it.each([false, true])('uses the Exhibitions and Art Market event title (viewer: %s)', viewer => {
+    const home = dashboard(viewer)
+    expect(home.querySelector('a[href="/market"] h3')?.textContent).toBe('Exhibitions and Art Market event')
+  })
+
   it('preserves the Viewer destinations without exposing staff Management links', () => {
     const home = dashboard(true)
     expect(Array.from(home.querySelectorAll('h2')).map(heading => heading.textContent)).toEqual(['Proposals', 'Collection', 'Management', 'Tools'])

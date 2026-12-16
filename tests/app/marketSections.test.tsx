@@ -33,6 +33,7 @@ const section = (id: string, title: string, category: string, startDate: string)
   category,
   start_date: startDate,
   end_date: startDate,
+  importance: 3,
   website_url: null as string | null,
   notes: null,
   position: 0,
@@ -143,8 +144,8 @@ describe('Art Market section auction fields', () => {
     const museum = heading('Museum section')
     const gallery = heading('Gallery section')
     expect(container.querySelectorAll('[aria-label="Expand section"]')).toHaveLength(2)
-    expect(museum.parentElement!.querySelector('button')).toBeNull()
-    expect(gallery.parentElement!.querySelector('button')).toBeNull()
+    expect(museum.parentElement!.querySelector('[aria-label="Expand section"]')).toBeNull()
+    expect(gallery.parentElement!.querySelector('[aria-label="Expand section"]')).toBeNull()
     expect(auction.style.color).toBe('rgb(185, 28, 28)')
     expect(fair.style.color).toBe('rgb(29, 78, 216)')
     expect(museum.style.color).toBe('rgb(21, 128, 61)')
@@ -155,7 +156,7 @@ describe('Art Market section auction fields', () => {
     expect(date.style.fontWeight).toBe('400')
     expect(date.nextElementSibling?.getAttribute('aria-label')).toBe('Expand section')
     expect(auction.parentElement!.textContent).not.toMatch(/resources?|ressources?|📁/i)
-    await act(async () => auction.parentElement!.querySelector('button')!.click())
+    await act(async () => auction.parentElement!.querySelector<HTMLButtonElement>('[aria-label="Expand section"]')!.click())
     expect(container.textContent).toContain('Auction lot')
   })
 
@@ -216,6 +217,57 @@ describe('Art Market section auction fields', () => {
     expect(mocks.writes).toContainEqual(expect.objectContaining({
       table: 'market_sections', operation: 'update', values: expect.objectContaining({ category: 'Galerie' }),
     }))
+  })
+
+  it('displays and saves section importance from one to five stars', async () => {
+    await renderPage()
+
+    expect(container.querySelector('h1')?.textContent).toBe('Exhibitions and Art Market events')
+    const auctionHeading = [...container.querySelectorAll('h2')]
+      .find((element) => element.textContent === 'Auction section')!
+    const sectionDate = auctionHeading.parentElement!.querySelector('[style*="font-weight: 400"]')!
+    expect(sectionDate.textContent).toContain('2099')
+    expect(sectionDate.querySelector('[aria-label="Set importance to 3 stars"][aria-pressed="true"]')).not.toBeNull()
+    expect(sectionDate.textContent!.indexOf('2099')).toBeLessThan(sectionDate.textContent!.indexOf('✦'))
+    const starButton = sectionDate.querySelector<HTMLButtonElement>('[aria-label^="Set importance to"]')!
+    expect(starButton.style.minHeight).toBe('0px')
+    expect(starButton.style.borderRadius).toBe('0px')
+    expect(starButton.style.boxShadow).toBe('none')
+
+    await act(async () => sectionDate.querySelector<HTMLButtonElement>('[aria-label="Set importance to 5 stars"]')!.click())
+    expect(mocks.writes).toContainEqual(expect.objectContaining({
+      table: 'market_sections',
+      operation: 'update',
+      values: { importance: 5 },
+    }))
+
+    const createSectionForm = container.querySelector<HTMLInputElement>('#section-title')!.closest('form')!
+    await act(async () => createSectionForm.querySelector<HTMLButtonElement>('[aria-label="Set importance to 4 stars"]')!.click())
+    await setInputValue(container.querySelector<HTMLInputElement>('#section-title')!, 'Five-star fair')
+    await act(async () => createSectionForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(mocks.writes).toContainEqual(expect.objectContaining({
+      table: 'market_sections',
+      operation: 'insert',
+      values: expect.objectContaining({ title: 'Five-star fair', importance: 4 }),
+    }))
+
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Edit Fair section"]')!.click())
+    const editSectionForm = container.querySelector<HTMLInputElement>('#section-title-fair')!.closest('form')!
+    await act(async () => editSectionForm.querySelector<HTMLButtonElement>('[aria-label="Set importance to 2 stars"]')!.click())
+    await act(async () => editSectionForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(mocks.writes).toContainEqual(expect.objectContaining({
+      table: 'market_sections',
+      operation: 'update',
+      values: expect.objectContaining({ importance: 2 }),
+    }))
+  })
+
+  it('keeps section importance read-only for viewers', async () => {
+    mocks.role = 'Viewer'
+    await renderPage()
+
+    expect(container.querySelector('[aria-label="Importance: 3 out of 5 stars"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label^="Set importance to"]')).toBeNull()
   })
 
   it('only shows Catalogue and Paddle/Places for auction sections in calendar and section views', async () => {

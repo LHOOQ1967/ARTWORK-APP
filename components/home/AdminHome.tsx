@@ -41,7 +41,7 @@ const management: DashboardLink[] = [
 ]
 
 const tools: DashboardLink[] = [
-  { href: '/market', title: 'Market', subtitle: 'Fairs and auctions' },
+  { href: '/market', title: 'Exhibitions and Art Market event', subtitle: 'Fairs and auctions' },
   { href: '/library', title: 'Library', subtitle: 'Blondeau & Cie' },
   {
     href: 'https://buyerspremium.blondeau.ch/blondeau.php',

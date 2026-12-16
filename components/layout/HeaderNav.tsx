@@ -361,7 +361,7 @@ export default function HeaderNav() {
               { href: '/artworks/active', label: 'Active', active: isActive('/artworks/active') },
               { href: '/artworks/updated', label: 'Updated', active: isActive('/artworks/updated') },
               { href: '/artworks/bought', label: 'Collection', active: isActive('/artworks/bought') },
-              { href: '/market', label: 'Market', active: isActive('/market') },
+              { href: '/market', label: 'Exhibitions', active: isActive('/market') },
               { href: '/artworks', label: 'All', active: pathname === '/artworks' },
             ].map((entry) => (
               <Link
@@ -424,7 +424,7 @@ export default function HeaderNav() {
             prefetch={false}
             style={navLink(isActive('/market'))}
           >
-            Market
+            Exhibitions
           </Link>
         )}
 

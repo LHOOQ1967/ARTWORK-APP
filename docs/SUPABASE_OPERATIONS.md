@@ -398,6 +398,15 @@ Rollback requires first resolving any sections using `Galerie`; the previous
 constraint cannot be restored while those values exist. Preserve those sections
 and obtain approval for their reassignment before applying a corrective migration.
 
+### Market section importance
+
+`20261216140000_add_market_section_importance.sql` adds a `smallint` importance
+rating from 1 to 5 to `public.market_sections`. Existing and new sections
+default to 1 star. The migration was applied to the linked production project
+on 2026-12-16 with Vault updates skipped. The remote column default, nullability
+and check constraint were verified, and a dry run confirmed no migrations remain.
+The matching application update is deployed separately.
+
 ### Stored artwork thumbnails
 
 Apply `20261025200000_add_stored_artwork_thumbnails.sql` before the matching

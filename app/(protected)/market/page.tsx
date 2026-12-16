@@ -53,6 +53,7 @@ type MarketSection = {
   category: MarketCategory;
   start_date: string | null;
   end_date: string | null;
+  importance: number;
   website_url: string | null;
   notes: string | null;
   position: number;
@@ -144,6 +145,7 @@ type SectionEditState = {
   category: MarketCategory;
   startDate: string;
   endDate: string;
+  importance: number;
   website: string;
   notes: string;
 };
@@ -209,6 +211,66 @@ function formatDateRange(start?: string | null, end?: string | null) {
   if (start && end) return `${formatDate(start)} – ${formatDate(end)}`;
   if (start) return `From ${formatDate(start)}`;
   return `Until ${formatDate(end)}`;
+}
+
+function ImportanceStars({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: number;
+  onChange?: (value: number) => void;
+  disabled?: boolean;
+}) {
+  const stars = Array.from({ length: 5 }, (_, index) => index + 1);
+  const label = `Importance: ${value} out of 5 stars`;
+
+  if (!onChange) {
+    return (
+      <span aria-label={label} title={label} style={{ color: '#d97706', whiteSpace: 'nowrap', fontSize: '70%' }}>
+        {stars.map((star) => (
+          <span key={star} aria-hidden="true">{star <= value ? '✦' : '✧'}</span>
+        ))}
+      </span>
+    );
+  }
+
+  return (
+    <span role="group" aria-label="Importance" style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+      {stars.map((star) => (
+        <button
+          key={star}
+          type="button"
+          aria-label={`Set importance to ${star} ${star === 1 ? 'star' : 'stars'}`}
+          aria-pressed={star === value}
+          disabled={disabled}
+          onClick={() => onChange(star)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '0 2px',
+            minHeight: 0,
+            height: 'auto',
+            border: 0,
+            borderRadius: 0,
+            background: 'transparent',
+            boxShadow: 'none',
+            color: '#d97706',
+            fontFamily: 'inherit',
+            fontSize: '15.4px',
+            fontWeight: 400,
+            lineHeight: 1,
+            verticalAlign: 'middle',
+            cursor: disabled ? 'default' : 'pointer',
+            transition: 'none',
+          }}
+        >
+          {star <= value ? '✦' : '✧'}
+        </button>
+      ))}
+    </span>
+  );
 }
 
 function formatStartMonth(date: string | null) {
@@ -1028,6 +1090,7 @@ const [sectionSortModes, setSectionSortModes] = useState<Record<string, ItemSort
     category: 'Foire' as MarketCategory,
     startDate: '',
     endDate: '',
+    importance: 1,
     website: '',
     notes: '',
   });
@@ -1154,7 +1217,7 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
     const draft = role === 'Viewer' ? null : loadMarketDraft<MarketDraft>(window.sessionStorage);
     let restored = false;
     if (draft?.sectionForm) {
-      setSectionForm(draft.sectionForm);
+      setSectionForm({ ...draft.sectionForm, importance: draft.sectionForm.importance ?? 1 });
       restored = true;
     }
     if (draft?.itemForm) {
@@ -1168,7 +1231,7 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
     }
     const sectionToEdit = draft?.sectionEditState;
     if (sectionToEdit && sections.some((section) => section.id === sectionToEdit.id)) {
-      setSectionEditState(sectionToEdit);
+      setSectionEditState({ ...sectionToEdit, importance: sectionToEdit.importance ?? 1 });
       restored = true;
     }
     const itemToEdit = draft?.editState;
@@ -1185,7 +1248,10 @@ function getSectionSortMode(section: MarketSection): ItemSortMode {
   useEffect(() => {
     if (!draftReady) return;
     const draft: MarketDraft = {};
-    if (hasText(sectionForm.title, sectionForm.startDate, sectionForm.endDate, sectionForm.website, sectionForm.notes)) {
+    if (
+      sectionForm.importance !== 1 ||
+      hasText(sectionForm.title, sectionForm.startDate, sectionForm.endDate, sectionForm.website, sectionForm.notes)
+    ) {
       draft.sectionForm = sectionForm;
     }
     if (
@@ -1611,6 +1677,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: sectionForm.category,
       start_date: sectionForm.startDate || null,
       end_date: sectionForm.endDate || null,
+      importance: sectionForm.importance,
       website_url: sectionForm.website.trim() || null,
       notes: sectionForm.notes.trim() || null,
       position: sections.length,
@@ -1628,6 +1695,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: 'Foire',
       startDate: '',
       endDate: '',
+      importance: 1,
       website: '',
       notes: '',
     });
@@ -1637,6 +1705,32 @@ const fairCalendarSections = useMemo(() => displaySections
     await loadData();
   }
 
+  async function handleSectionImportanceChange(sectionId: string, importance: number) {
+    if (!canEdit || saving) return;
+
+    setSaving(true);
+    setMessage(null);
+    setErrorMessage(null);
+
+    const { error } = await supabase
+      .from('market_sections')
+      .update({ importance })
+      .eq('id', sectionId);
+
+    if (error) {
+      console.error('UPDATE MARKET SECTION IMPORTANCE ERROR', error);
+      setErrorMessage(`Unable to update section importance: ${error.message}`);
+      setSaving(false);
+      return;
+    }
+
+    setSections((current) =>
+      current.map((section) => section.id === sectionId ? { ...section, importance } : section)
+    );
+    setMessage('Section importance updated.');
+    setSaving(false);
+  }
+
   function startSectionEdit(section: MarketSection) {
     setSectionEditState({
       id: section.id,
@@ -1644,6 +1738,7 @@ const fairCalendarSections = useMemo(() => displaySections
       category: section.category,
       startDate: section.start_date ?? '',
       endDate: section.end_date ?? '',
+      importance: section.importance ?? 1,
       website: section.website_url ?? '',
       notes: section.notes ?? '',
     });
@@ -1679,6 +1774,7 @@ const fairCalendarSections = useMemo(() => displaySections
         category: sectionEditState.category,
         start_date: sectionEditState.startDate || null,
         end_date: sectionEditState.endDate || null,
+        importance: sectionEditState.importance,
         website_url: sectionEditState.website.trim() || null,
         notes: sectionEditState.notes.trim() || null,
       })
@@ -2078,7 +2174,7 @@ const fairCalendarSections = useMemo(() => displaySections
       <div style={styles.pageInner}>
         <div style={styles.topBar}>
           <div>
-            <h1 style={styles.title}>Art Market</h1>
+            <h1 style={styles.title}>Exhibitions and Art Market events</h1>
           </div>
 
           <div style={styles.pillRow}>
@@ -2160,6 +2256,12 @@ const fairCalendarSections = useMemo(() => displaySections
                 <tr key={section.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '12px 10px', whiteSpace: 'nowrap', verticalAlign: 'top' }}>
                     {formatFairDateRange(section.start_date, section.end_date)}
+                    {' '}
+                    <ImportanceStars
+                      value={section.importance}
+                      onChange={canEdit ? (importance) => void handleSectionImportanceChange(section.id, importance) : undefined}
+                      disabled={saving}
+                    />
                   </td>
                   <td style={{ padding: '12px 10px', minWidth: '220px', verticalAlign: 'top' }}>
                     {section.website_url ? (
@@ -2506,6 +2608,11 @@ const fairCalendarSections = useMemo(() => displaySections
                   </h2>
                   <span style={styles.metaRow}>
                     <span>{formatDateRange(section.start_date, section.end_date)}</span>
+                    <ImportanceStars
+                      value={section.importance}
+                      onChange={canEdit ? (importance) => void handleSectionImportanceChange(section.id, importance) : undefined}
+                      disabled={saving}
+                    />
                   </span>
                   {section.items.length > 0 ? (
                     <button
@@ -2687,6 +2794,17 @@ const fairCalendarSections = useMemo(() => displaySections
                       )
                     }
                     style={styles.input}
+                  />
+                </div>
+
+                <div>
+                  <span style={styles.label}>Importance</span>
+                  <ImportanceStars
+                    value={sectionEditState.importance}
+                    onChange={(importance) =>
+                      setSectionEditState((prev) => prev ? { ...prev, importance } : prev)
+                    }
+                    disabled={saving}
                   />
                 </div>
 
@@ -3468,6 +3586,15 @@ const fairCalendarSections = useMemo(() => displaySections
                         style={styles.input}
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <span style={styles.label}>Importance</span>
+                    <ImportanceStars
+                      value={sectionForm.importance}
+                      onChange={(importance) => setSectionForm((prev) => ({ ...prev, importance }))}
+                      disabled={saving}
+                    />
                   </div>
 
                   <div>
