@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   role: 'Editor',
   writes: [] as { table: string; operation: string; values: unknown }[],
   sessionWriteError: null as { message: string } | null,
+  sectionWriteError: null as { message: string } | null,
 }))
 
 vi.mock('@/lib/supabaseBrowser', () => ({
@@ -34,6 +35,7 @@ const section = (id: string, title: string, category: string, startDate: string)
   start_date: startDate,
   end_date: startDate,
   importance: 3,
+  viewed_by_blondeau: false,
   website_url: null as string | null,
   notes: null,
   position: 0,
@@ -74,6 +76,11 @@ async function setInputValue(input: HTMLInputElement, value: string) {
   })
 }
 
+function viewedCheckbox(title: string) {
+  return [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+    .find((input) => input.getAttribute('aria-label') === `Viewed by Blondeau & Cie: ${title}`)!
+}
+
 describe('Art Market section auction fields', () => {
   beforeEach(() => {
     sessionStorage.clear()
@@ -91,6 +98,7 @@ describe('Art Market section auction fields', () => {
     mocks.sessions = []
     mocks.writes = []
     mocks.sessionWriteError = null
+    mocks.sectionWriteError = null
     mocks.role = 'Editor'
     mocks.from.mockImplementation((table: string) => {
       const result = table === 'profiles'
@@ -107,12 +115,14 @@ describe('Art Market section auction fields', () => {
         maybeSingle: vi.fn().mockResolvedValue(result),
         single: vi.fn().mockResolvedValue({ data: { id: 'new-item' }, error: null }),
         insert: vi.fn((values: unknown) => { mocks.writes.push({ table, operation: 'insert', values }); return chain }),
-        update: vi.fn((values: unknown) => { mocks.writes.push({ table, operation: 'update', values }); return chain }),
+        update: vi.fn((values: unknown) => { operation = 'update'; mocks.writes.push({ table, operation, values }); return chain }),
         upsert: vi.fn((values: unknown) => { operation = 'upsert'; mocks.writes.push({ table, operation, values }); return chain }),
         delete: vi.fn(() => { mocks.writes.push({ table, operation: 'delete', values: null }); return chain }),
         in: vi.fn(() => chain),
         then: (resolve: (value: typeof result | { data: null; error: { message: string } }) => unknown) => Promise.resolve(
-          table === 'market_auction_sessions' && operation === 'upsert' && mocks.sessionWriteError
+          table === 'market_sections' && operation === 'update' && mocks.sectionWriteError
+            ? { data: null, error: mocks.sectionWriteError }
+            : table === 'market_auction_sessions' && operation === 'upsert' && mocks.sessionWriteError
             ? { data: null, error: mocks.sessionWriteError }
             : result
         ).then(resolve),
@@ -133,7 +143,7 @@ describe('Art Market section auction fields', () => {
 
   it('shows section toggles only for resources and styles titles by category', async () => {
     mocks.sections.push(
-      { ...section('museum', 'Museum section', 'Autre', '2099-12-20'), website_url: 'https://example.com' },
+      { ...section('museum', 'Museum section', 'Autre', '2099-12-20'), website_url: 'https://example.com', notes: 'Exhibition note' },
       section('gallery', 'Gallery section', 'Galerie', '2099-12-21'),
     )
     await renderPage()
@@ -150,6 +160,9 @@ describe('Art Market section auction fields', () => {
     expect(fair.style.color).toBe('rgb(29, 78, 216)')
     expect(museum.style.color).toBe('rgb(21, 128, 61)')
     expect(museum.querySelector('a')!.style.color).toBe('inherit')
+    const note = [...museum.parentElement!.parentElement!.querySelectorAll('p')]
+      .find((element) => element.textContent === 'Exhibition note')!
+    expect(note.style.marginTop).toBe('5px')
     expect(gallery.style.color).toBe('rgb(15, 23, 42)')
     const date = auction.nextElementSibling as HTMLElement
     expect(date.style.fontSize).toBe(auction.style.fontSize)
@@ -233,6 +246,8 @@ describe('Art Market section auction fields', () => {
     expect(starButton.style.minHeight).toBe('0px')
     expect(starButton.style.borderRadius).toBe('0px')
     expect(starButton.style.boxShadow).toBe('none')
+    expect(starButton.style.padding).toBe('0px')
+    expect(starButton.parentElement!.style.gap).toBe('0px')
 
     await act(async () => sectionDate.querySelector<HTMLButtonElement>('[aria-label="Set importance to 5 stars"]')!.click())
     expect(mocks.writes).toContainEqual(expect.objectContaining({
@@ -268,6 +283,66 @@ describe('Art Market section auction fields', () => {
 
     expect(container.querySelector('[aria-label="Importance: 3 out of 5 stars"]')).not.toBeNull()
     expect(container.querySelector('[aria-label^="Set importance to"]')).toBeNull()
+  })
+
+  it('saves and restores viewed status across section and fair views', async () => {
+    await renderPage()
+    expect(container.textContent).toContain(': View by Blondeau & Cie.')
+    const checkbox = () => viewedCheckbox('Fair section')
+    expect(checkbox().checked).toBe(false)
+    await act(async () => checkbox().click())
+    expect(mocks.writes).toContainEqual({
+      table: 'market_sections', operation: 'update', values: { viewed_by_blondeau: true },
+    })
+    expect(checkbox().checked).toBe(true)
+
+    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Fairs calendar')!.click())
+    expect(checkbox().checked).toBe(true)
+    await act(async () => checkbox().click())
+    expect(mocks.writes).toContainEqual({
+      table: 'market_sections', operation: 'update', values: { viewed_by_blondeau: false },
+    })
+    expect(checkbox().checked).toBe(false)
+
+    mocks.sections[1].viewed_by_blondeau = true
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await renderPage()
+    expect(checkbox().checked).toBe(true)
+  })
+
+  it('shows only checked viewed statuses read-only for viewers in both views', async () => {
+    mocks.role = 'Viewer'
+    mocks.sections[0].viewed_by_blondeau = true
+    await renderPage()
+    const checkbox = viewedCheckbox('Auction section')
+    expect(checkbox.checked).toBe(true)
+    expect(checkbox.disabled).toBe(true)
+    await act(async () => checkbox.click())
+    expect(mocks.writes).toHaveLength(0)
+    expect(viewedCheckbox('Fair section')).toBeUndefined()
+
+    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Fairs calendar')!.click())
+    expect(viewedCheckbox('Fair section')).toBeUndefined()
+    mocks.sections[1].viewed_by_blondeau = true
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await renderPage()
+    await act(async () => [...container.querySelectorAll('button')].find((button) => button.textContent === 'Fairs calendar')!.click())
+    expect(viewedCheckbox('Fair section').checked).toBe(true)
+    expect(viewedCheckbox('Fair section').disabled).toBe(true)
+  })
+
+  it('reports a viewed-status save failure without changing the displayed value', async () => {
+    mocks.sectionWriteError = { message: 'Permission denied' }
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await renderPage()
+    const checkbox = viewedCheckbox('Fair section')
+    await act(async () => checkbox.click())
+    expect(checkbox.checked).toBe(false)
+    expect(checkbox.disabled).toBe(false)
+    expect(container.textContent).toContain('Unable to update viewed status: Permission denied')
+    expect(errorLog).toHaveBeenCalledWith('UPDATE MARKET SECTION VIEWED ERROR', mocks.sectionWriteError)
   })
 
   it('only shows Catalogue and Paddle/Places for auction sections in calendar and section views', async () => {

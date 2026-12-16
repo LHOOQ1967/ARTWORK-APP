@@ -54,6 +54,7 @@ type MarketSection = {
   start_date: string | null;
   end_date: string | null;
   importance: number;
+  viewed_by_blondeau: boolean;
   website_url: string | null;
   notes: string | null;
   position: number;
@@ -236,7 +237,7 @@ function ImportanceStars({
   }
 
   return (
-    <span role="group" aria-label="Importance" style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+    <span role="group" aria-label="Importance" style={{ display: 'inline-flex', alignItems: 'center', gap: 0 }}>
       {stars.map((star) => (
         <button
           key={star}
@@ -249,7 +250,7 @@ function ImportanceStars({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '0 2px',
+            padding: 0,
             minHeight: 0,
             height: 'auto',
             border: 0,
@@ -1731,6 +1732,49 @@ const fairCalendarSections = useMemo(() => displaySections
     setSaving(false);
   }
 
+  async function handleSectionViewedChange(sectionId: string, viewed: boolean) {
+    if (!canEdit || saving) return;
+
+    setSaving(true);
+    setMessage(null);
+    setErrorMessage(null);
+
+    const { error } = await supabase
+      .from('market_sections')
+      .update({ viewed_by_blondeau: viewed })
+      .eq('id', sectionId);
+
+    if (error) {
+      console.error('UPDATE MARKET SECTION VIEWED ERROR', error);
+      setErrorMessage(`Unable to update viewed status: ${error.message}`);
+      setSaving(false);
+      return;
+    }
+
+    setSections((current) =>
+      current.map((section) => section.id === sectionId ? { ...section, viewed_by_blondeau: viewed } : section)
+    );
+    setMessage('Viewed status updated.');
+    setSaving(false);
+  }
+
+  function renderViewedCheckbox(section: MarketSection) {
+    if (!canEdit && !section.viewed_by_blondeau) return null;
+
+    return (
+      <input
+        type="checkbox"
+        aria-label={`Viewed by Blondeau & Cie: ${section.title}`}
+        title="View by Blondeau & Cie."
+        checked={section.viewed_by_blondeau === true}
+        disabled={!canEdit || saving}
+        onChange={(event) => void handleSectionViewedChange(section.id, event.target.checked)}
+        className="m-0 h-[16.8px] w-[16.8px] shrink-0 rounded-sm border accent-[#006b42]"
+        style={{ marginLeft: '8px', verticalAlign: 'middle' }}
+      />
+    );
+  }
+
   function startSectionEdit(section: MarketSection) {
     setSectionEditState({
       id: section.id,
@@ -2175,6 +2219,10 @@ const fairCalendarSections = useMemo(() => displaySections
         <div style={styles.topBar}>
           <div>
             <h1 style={styles.title}>Exhibitions and Art Market events</h1>
+            <p style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: '8px 0 0', fontSize: '13px', color: '#334155' }}>
+              <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '13px', height: '13px', borderRadius: '2px', background: '#006b42', color: '#fff', fontSize: '12px', lineHeight: 1 }}>✓</span>
+              : View by Blondeau &amp; Cie.
+            </p>
           </div>
 
           <div style={styles.pillRow}>
@@ -2262,6 +2310,7 @@ const fairCalendarSections = useMemo(() => displaySections
                       onChange={canEdit ? (importance) => void handleSectionImportanceChange(section.id, importance) : undefined}
                       disabled={saving}
                     />
+                    {renderViewedCheckbox(section)}
                   </td>
                   <td style={{ padding: '12px 10px', minWidth: '220px', verticalAlign: 'top' }}>
                     {section.website_url ? (
@@ -2613,6 +2662,7 @@ const fairCalendarSections = useMemo(() => displaySections
                       onChange={canEdit ? (importance) => void handleSectionImportanceChange(section.id, importance) : undefined}
                       disabled={saving}
                     />
+                    {renderViewedCheckbox(section)}
                   </span>
                   {section.items.length > 0 ? (
                     <button
@@ -2628,7 +2678,7 @@ const fairCalendarSections = useMemo(() => displaySections
                 </div>
 
                 {section.notes ? (
-                  <p style={{ ...styles.noteText, marginTop: '10px' }}>
+                  <p style={{ ...styles.noteText, marginTop: '5px' }}>
                     <LinkedText text={section.notes} />
                   </p>
                 ) : null}

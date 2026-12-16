@@ -407,6 +407,19 @@ on 2026-12-16 with Vault updates skipped. The remote column default, nullability
 and check constraint were verified, and a dry run confirmed no migrations remain.
 The matching application update is deployed separately.
 
+### Market section viewed status
+
+Apply `20261216180000_add_market_section_viewed.sql` before the matching
+application release. It adds `viewed_by_blondeau` to `public.market_sections`,
+defaulting to `false` for existing and new sections. Editors and administrators
+can toggle the green checkbox beside the stars in Sections and Fairs calendar;
+viewers see only checked indicators, read-only, under the existing section
+permissions; unchecked indicators are hidden for viewers.
+The migration was applied to the linked production project on 2026-12-16 with
+operator approval and `--skip-vault`. The boolean type, non-null constraint and
+`false` default were verified; a subsequent dry run showed no pending migrations.
+The matching application update is deployed separately.
+
 ### Stored artwork thumbnails
 
 Apply `20261025200000_add_stored_artwork_thumbnails.sql` before the matching

@@ -4,7 +4,11 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import UsersPage from '@/app/(protected)/admin/users/page'
 
-const mocks = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  from: vi.fn(),
+  rpc: vi.fn(),
+  profiles: [] as { id: string; email: string; role: string; is_active: boolean; last_activity_at?: string | null }[],
+}))
 vi.mock('@/lib/supabaseBrowser', () => ({ supabase: { from: mocks.from, rpc: mocks.rpc } }))
 vi.mock('@/contexts/SessionContext', () => ({ useSessionProfile: () => ({ role: 'Administrator' }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
@@ -16,10 +20,11 @@ let root: Root
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  mocks.profiles = [{ id: 'viewer', email: 'viewer@example.com', role: 'Viewer', is_active: true }]
   let allClients = false
   mocks.from.mockImplementation((table: string) => {
     const data = table === 'profiles'
-      ? [{ id: 'viewer', email: 'viewer@example.com', role: 'Viewer', is_active: true }]
+      ? mocks.profiles
       : table === 'contacts'
         ? [{ id: 'client', company_name: 'Client' }]
         : table === 'viewer_all_clients'
@@ -46,6 +51,21 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
+})
+
+it('defaults to newest activity first with never-active users last and allows reversing the sort', async () => {
+  mocks.profiles = [
+    { id: 'never', email: 'a@example.com', role: 'Viewer', is_active: true, last_activity_at: null },
+    { id: 'older', email: 'b@example.com', role: 'Viewer', is_active: true, last_activity_at: '2026-12-15T12:00:00Z' },
+    { id: 'newer', email: 'c@example.com', role: 'Viewer', is_active: true, last_activity_at: '2026-12-16T12:00:00Z' },
+  ]
+  await act(async () => root.render(<UsersPage />))
+  const emails = () => [...container.querySelectorAll('tbody tr')].map((row) => row.querySelector('td')!.textContent)
+  expect(emails()).toEqual(['c@example.com', 'b@example.com', 'a@example.com'])
+  const activitySort = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Last Activity ↓')!
+  expect(activitySort).toBeDefined()
+  await act(async () => activitySort.click())
+  expect(emails()).toEqual(['a@example.com', 'b@example.com', 'c@example.com'])
 })
 
 it('grants and revokes dynamic all-client access from the users list', async () => {

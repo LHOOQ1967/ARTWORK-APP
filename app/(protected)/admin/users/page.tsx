@@ -56,8 +56,8 @@ export default function UsersPage() {
   const [allClientUsers, setAllClientUsers] = useState<string[]>([])
 const [contacts, setContacts] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
-  const [sortKey, setSortKey] = useState<UserSortKey>('email')
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
+  const [sortKey, setSortKey] = useState<UserSortKey>('activity')
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc')
 const router = useRouter()
   const { role } = useSessionProfile()
 
