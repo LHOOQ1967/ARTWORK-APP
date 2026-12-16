@@ -3,7 +3,43 @@
 Validated on 2026-11-08: isolated dependency installation and production build
 through the Manager Builder, followed by a site execution-path switch.
 
-## Latest deployment: 2026-12-15 (Pending invoice destination)
+## Latest deployment: 2026-12-16 (Market importance ratings)
+
+- Deployed source: `origin/main` commit
+  `919e843ab17caf29f5857caf327a1287d7ee940b`. Market sections show
+  one to five importance stars after exhibition dates, with direct editing
+  for administrators and editors; Market navigation labels were updated.
+- Production Supabase migration
+  `20261216140000_add_market_section_importance.sql` was applied and verified.
+  The subsequent dry run reported no pending migrations.
+- Active Manager path: `/artmuse-staging-20261216-market-ratings-919e843`.
+  Previous path retained for rollback:
+  `/artmuse-staging-20261215-invoice-c5d0e6e`.
+- Complete previous-release backup:
+  `/srv/customer/artmuse-backup-20261216-PHQfFW/active-release.tar`,
+  1,434,019,840 bytes. The five required entries were checked. Server,
+  private local and company-share copies matched SHA256
+  `96451546d2ede9f46afde8e19eeaaa017eb2115070fd7a0a9c8f4bee260dccf3`.
+  With operator approval, only the 2026-12-14 share archive was removed;
+  the share retains the 2026-12-15 and 2026-12-16 backups.
+- Local validation passed: 121 test files / 1,236 tests in sequential
+  execution, production build, TypeScript and targeted lint. The isolated
+  Builder checked the source SHA and reported `STAGING_INSTALL_OK`,
+  `STAGING_BUILD_OK` and `CANDIDATE_BUILD_CHECK_OK`. npm reported deprecation
+  and install-script warnings. Automatic reinstallation was **No** and the
+  wrapper ended with `exit 1`. No candidate port 3001 test was run.
+- Node 24, `node server.js` and port 3000 were retained; the build command was
+  restored to `true`, the execution path switched and the application
+  restarted once. Manager logs reported the server ready on port 3000.
+  HTTPS `/`, `/login` and `www` returned 200; the login content was not a
+  maintenance page, and three static assets returned 200.
+- The operator confirmed the refreshed Market title and stars display
+  correctly. Direct star editing, other signed-in workflows and the served
+  BUILD_ID comparison remain unverified. At the operator's explicit request,
+  the shared Updates page was left unchanged. Retain the previous release and
+  backup while monitoring logs for 24-48 hours.
+
+## Previous deployment: 2026-12-15 (Pending invoice destination)
 
 - Deployed source: `origin/main` commit
   `c5d0e6e0c894bd8af169d4cdb04fb7692540e2a6`. Acquired artworks whose buyer
